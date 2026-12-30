@@ -66,7 +66,9 @@ public struct Traces: Sendable {
 }
 /// What has to be done after somebody was removed for good. Kept on the disk until it is done, without any name.
 public struct Erasure: Codable, Equatable, Sendable {
-    /// Whether this is the person, also when they were merged.
+    /// The person's own card, or one that went into it. Not somebody else into whom they were merged by mistake.
+    public func isThem(_ x: Contact) -> Bool { keys.contains(x.key) }
+    /// Whether the person is in this card, also when they were merged into another.
     public func isAbout(_ x: Contact) -> Bool { keys.contains(x.key) || x.former.contains(where: keys.contains) }
     public var keys: [String], files: [String], isAlso: Bool
     /// To look for the name in the older copies. Only in memory, never written.
@@ -94,11 +96,16 @@ extension Keeper {
         /// Files of the person that were deleted, and those that stay because another customer has the same.
         public var deleted = 0, kept = 0, problems: [String] = []
         public init() {}
+        /// Those where the person had been merged into somebody else, who is out of them now too.
+        public var merged: [String] = []
+        /// All files of the person, also those that only older copies knew.
+        public var files: Set<String> = []
         /// Something is still to be done, and is tried again at the next start.
         public var isOwed: Bool { !problems.isEmpty }
         public mutating func add(_ x: Cleaned) {
             func join(_ a: [String], _ b: [String]) -> [String] { a + b.filter { !a.contains($0) } }
             (changed, deleted, kept) = (max(changed, x.changed), deleted + x.deleted, kept + x.kept)
+            (merged, files) = (join(merged, x.merged), files.union(x.files))
             (stay, named, unread, problems) = (join(stay, x.stay), join(named, x.named), join(unread, x.unread), join(problems, x.problems))
         }
     }
@@ -124,8 +131,12 @@ extension Keeper {
                     let ids = Set(x.contacts.lazy.filter(has).map(\.id))
                     if !ids.isEmpty {
                         // In an older copy they may have had files that they have no more
+                        let before = files.count
                         for i in ids { files.formUnion(x.contacts[id: i]?.stored ?? []) }
                         if isAlso {
+                            // Written down before the last copy that knows them is changed
+                            if files.count > before { do { try remember(unfinished().map { o in var o = o; if o.keys == e.keys { o.files = files.sorted() }; return o }) } catch { out.stay.append(name); out.problems.append("“\(name)” could not be changed: \(error.localizedDescription)"); used.formUnion(x.files); return } }
+                            if ids.contains(where: { !e.isThem(x.contacts[id: $0]!) }) { out.merged.append(name) }
                             x.cut(ids)
                             do { try Check.document(x); try Keeper.write(FileFormat.encode(x), to: u); out.changed += 1 } catch { out.stay.append(name); out.problems.append("“\(name)” could not be changed: \(error.localizedDescription)") }
                         } else { out.stay.append(name) }
@@ -141,18 +152,27 @@ extension Keeper {
                 do { try FileManager.default.removeItem(at: u); out.deleted += 1 } catch { out.problems.append("A file of the person could not be deleted: \(error.localizedDescription)") }
             }
             closeOpened()
+            out.files = files
             return out
         }
     }
-    /// Files that nothing uses, not even an older copy. Only when all of them can be read; otherwise nothing goes. For the start of the app, when there is no step for undo.
+    /// How long a file stays that nothing uses any more: the data may come back, by hand or out of a backup.
+    static let patience = 30.0 * 86_400
+    /// Files that nothing uses, not even an older copy, for 30 days. Only when all of them can be read; otherwise nothing goes. For the start of the app, when there is no step for undo.
     @discardableResult public func sweep(present d: Document) -> Int {
         alone {
-            let there = ((try? FileManager.default.contentsOfDirectory(atPath: files.path)) ?? []).filter(Attachments.isName)
-            var used = d.files
-            guard there.contains(where: { !used.contains($0) }), let all = try? others() else { return 0 }
-            for u in all { guard let data = try? Data(contentsOf: u), let x = try? FileFormat.decode(data) else { return 0 }; used.formUnion(x.files) }
-            var n = 0
-            for f in there where !used.contains(f) { if let u = file(f), (try? FileManager.default.removeItem(at: u)) != nil { n += 1 } }
+            let list = folder.appendingPathComponent(".unused"), there = ((try? FileManager.default.contentsOfDirectory(atPath: files.path)) ?? []).filter(Attachments.isName)
+            let known = (try? Data(contentsOf: list)).flatMap { try? JSONDecoder().decode([String: Date].self, from: $0) } ?? [:]
+            var used = d.files, since: [String: Date] = [:], n = 0
+            if there.contains(where: { !used.contains($0) }) {
+                guard let all = try? others() else { return 0 }
+                for u in all { guard let data = try? Data(contentsOf: u), let x = try? FileFormat.decode(data) else { return 0 }; used.formUnion(x.files) }
+                for f in there where !used.contains(f) {
+                    let from = min(known[f] ?? moment, moment)
+                    if moment.timeIntervalSince(from) >= Self.patience, let u = file(f), (try? FileManager.default.removeItem(at: u)) != nil { n += 1 } else { since[f] = from }
+                }
+            }
+            if since.isEmpty { try? FileManager.default.removeItem(at: list) } else if since != known { try? JSONEncoder().encode(since).write(to: list, options: .atomic) }
             return n
         }
     }

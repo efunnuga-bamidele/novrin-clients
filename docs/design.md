@@ -66,6 +66,8 @@ Nothing is added before it was seen. Everything that was added is one step for u
 **vCard** 2.1, 3.0 and 4.0, at most 100 MB: folded lines, quoted-printable, old letters, grouped labels as Apple writes them, days without a year. A picture is made smaller and written anew. A picture that is only an address is not fetched. What the app has no place for is counted and named.
 
 - Lines that are not read are shown with their number and the reason. A text that is too long is shortened, and the line is named. Of numbers, addresses and tags at most 100 are taken from one line, and reading ends there, so that one overfull cell costs no time. Reading can be stopped.
+- A form of address alone (“Firma”, “Mr”) is no name. Nobody without a name is taken for the same.
+- When somebody is added to and has another birthday or name in the file, both are kept and the app names them afterwards.
 - A customer who has 100 tags already does not get the tag for all; that is said and does not stop the others.
 - **Already there** is only somebody with the same kind, the same name *and* the same e-mail or number. The user chooses: add to them (as in merging, nothing is lost), leave out, or add as new. When two such customers are there, the line is added as new.
 - The company of a person is linked by its name when exactly one company has it. When there is none, it is added. When there are several, the name becomes a field, and the app says so.
@@ -87,7 +89,8 @@ Nothing is added before it was seen. Everything that was added is one step for u
 - Afterwards the app says what it did, and **what it cannot do**: safe copies, exports and printed sheets that were saved elsewhere, backups such as Time Machine, and files it could not read. Older copies where another card or a text still has the name, e-mail or number are counted, because the app does not change those; all older copies can be deleted in Settings. The names and days of the last safe copies are listed. To clean a safe copy: bring it back, remove the person, save a new one.
 - Texts about *others* may still name the person. The app looks for the full name as whole words, the e-mail addresses, and the numbers however they are written; it says that this is all it looks for, lists the places and changes nothing there.
 - Open windows with files of the person are closed.
-- Files that nothing uses any more, not even an older copy, are deleted when the app starts.
+- Files that nothing uses any more, not even an older copy, are deleted when the app starts, but only after 30 days: the data that knew them may come back, by hand or out of a backup. The files of somebody removed completely go at once.
+- When the person had been merged into somebody else in an older copy, and that was taken back later, the other one is taken out of that copy too, and the app says so. Out of the present data only the person goes.
 - Deleted files are not overwritten on the disk. FileVault protects against somebody reading them there.
 
 ## Files with a customer
@@ -130,7 +133,7 @@ Pages: Today, Customers, Work, In Touch, Import and Doubles, Settings.
 - When a customer is asked for, whoever has the typed name comes before a company that only has such a person, and Return takes the first. Two of the same name are shown with their e-mail or number.
 - A form has one button; pressed, it is one step for undo. What cannot be read is marked, and never counts as an older value.
 - The example is an invented business, offered only while there is nothing of one's own.
-- Quitting saves first. When that fails, the app asks. A form with something typed or chosen asks too, and so does work under way, such as a safe copy; half a copy does not stay behind.
+- Quitting saves first. When that fails, the app asks. A form with something typed or chosen asks too, and so does work under way, such as a safe copy; half a copy or half a folder of tables does not stay behind. Notices that are not planned yet are planned first, for at most three seconds.
 
 ## Later
 

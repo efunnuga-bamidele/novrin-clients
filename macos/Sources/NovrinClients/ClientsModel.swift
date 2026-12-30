@@ -119,6 +119,8 @@ struct World {
     }
     /// At midnight, after sleep, when the clock or the zone was changed, and before each change.
     func tick() { let d = now.day; if d != today { today = d; list(); changed() } }
+    /// The zone or the calendar of the Mac is another: the notices are planned anew, also on the same day.
+    func zoneChanged() { tick(); changed() }
     func day(_ d: Day) -> String { style.day(d) }
     func money(_ m: Money, _ c: String) -> String { style.money(m, Currency(c)) }
 
@@ -174,7 +176,8 @@ struct World {
     private func resume(_ noted: [Erasure]) {
         var names: [String] = [], all: [Erasure] = []
         for e in noted {
-            let some = document.contacts.filter(e.isAbout)
+            let some = document.contacts.filter(e.isThem)
+            for x in document.contacts where e.isAbout(x) && !e.isThem(x) { messages.append("Somebody whom you removed completely is part of \(x.display) in this older copy, because the two were merged then. \(x.display) was not removed. Look at the card yourself.") }
             if some.isEmpty { all.append(e) }
             for c in some {
                 do { try edit { try $0.erase(contact: c.id) }; names.append(c.display); all.append(Erasure(c, isAlso: e.isAlso)) } catch { messages.append("\(c.display) could not be removed completely: \(error.localizedDescription)") }
@@ -303,7 +306,7 @@ struct World {
         endErasing()
         erasures.removeAll(where: all.contains)
         // What could not be written or deleted is tried again at the next start
-        owed = owed.filter { o in !all.contains { $0.keys == o.keys } } + zip(all, c).filter { $1.isOwed }.map(\.0)
+        owed = owed.filter { o in !all.contains { $0.keys == o.keys } } + zip(all, c).filter { $1.isOwed }.map { e, x in var e = e; e.files = x.files.union(e.files).sorted(); return e }
         do { try keeper.remember(owed + erasures) } catch { messages.append("A small file beside the data could not be written: \(error.localizedDescription)") }
         copies = keeper.copies()
         // The answer to the user, wherever the saving was done
@@ -529,7 +532,7 @@ struct World {
     func take(_ j: ImportJob) async {
         let all = j.chosenLines, tag = Words.clean(j.tag), k = keeper
         guard !all.isEmpty else { return }
-        let box = Box()
+        let box = Box(), before = editor.revision
         let ok = await heavy(nil, { e in
             var photos: [Int: Attachment] = [:]
             for x in all where x.choice != .leave { if let p = x.draft.photo { let a = Attachment(name: "Picture.jpg", file: Attachments.name(p), bytes: p.count); try k.put(p, as: a.file); photos[x.draft.line] = a } }
@@ -543,9 +546,9 @@ struct World {
         var t = "\(r.added) added"
         if r.companies > 0 { t += ", \(r.companies) \(r.companies == 1 ? "company" : "companies") made" }
         if r.joined > 0 { t += ", \(r.joined) filled up" }
+        if r.same > 0 { t += ", \(r.same) with nothing new" }
         if r.left > 0 { t += ", \(r.left) left out" }
-        let revision = editor.revision
-        if editor.undoTitle == "Read from a File" { sayUndo(t, since: revision - 1) } else { say(t) }
+        sayUndo(t, since: before)
         messages += r.notes
     }
     private final class Box: @unchecked Sendable { private let lock = NSLock(); private var r: Incoming.Result?; func set(_ x: Incoming.Result) { lock.withLock { r = x } }; var result: Incoming.Result? { lock.withLock { r } } }

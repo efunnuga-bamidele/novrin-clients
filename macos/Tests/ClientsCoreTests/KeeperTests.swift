@@ -155,7 +155,7 @@ import Testing
         #expect(try k.deleteOthers().isEmpty && p.holds("Quill").isEmpty)
     }
     @Test func unusedFilesGoOnlyWhenAllCopiesCanBeRead() throws {
-        let p = Place(), k = Keeper(folder: p.url)
+        let p = Place(), clock = Clock(), k = Keeper(folder: p.url, now: { clock.now })
         _ = k.load()
         var e = editor(), c = person("Ada")
         let used = try file(k, "used"), inCopy = try file(k, "in copy"), unused = try file(k, "unused")
@@ -165,7 +165,46 @@ import Testing
         let bad = k.earlier.appendingPathComponent("clients 2020-01-01 10.00.00.json"); try Data("?".utf8).write(to: bad)
         #expect(k.sweep(present: e.document) == 0)
         try FileManager.default.removeItem(at: bad)
+        // Not at once: the data that knew it may come back
+        #expect(k.sweep(present: e.document) == 0 && k.get(unused.file) != nil)
+        clock.now += 29 * 86_400
+        #expect(k.sweep(present: e.document) == 0 && k.get(unused.file) != nil)
+        // Used again in between: it begins anew
+        var again = e; try again.edit(id, "x") { $0.files = [used, unused] }
+        #expect(k.sweep(present: again.document) == 0); #expect(k.sweep(present: e.document) == 0)
+        clock.now += 5 * 86_400
+        #expect(k.sweep(present: e.document) == 0)
+        clock.now += 26 * 86_400
         #expect(k.sweep(present: e.document) == 1 && k.get(unused.file) == nil && k.get(inCopy.file) != nil && k.get(used.file) != nil)
+    }
+    /// Merged into somebody by mistake, and that was taken back: the other one stays in the present data, and it is said.
+    @Test func mergedByMistakeAndThenRemoved() throws {
+        let p = Place(), clock = Clock(), k = Keeper(folder: p.url, now: { clock.now })
+        _ = k.load()
+        var e = editor()
+        var ada = person("Ada", "Quill"); ada.files = [try file(k, "only in the copy")]
+        let a = try e.put(ada), x = try e.put(person("Xaver", "Alt"))
+        try e.merge(x, a); _ = try k.save(e.document, revision: 1); clock.now += 4_000
+        let older = e.document
+        _ = e.undo(); try e.edit(a, "x") { $0.files = [] }
+        _ = try k.save(e.document, revision: 2); clock.now += 4_000
+        let c = e.document.contacts[id: a]!, g = Erasure(c, isAlso: true)
+        #expect(g.isThem(c) && !g.isThem(older.contacts[id: x]!) && g.isAbout(older.contacts[id: x]!))
+        try k.remember([g]); try e.erase(contact: a); _ = try k.save(e.document, revision: 3, withoutCopy: true)
+        let r = k.clean(g, present: e.document)
+        #expect(r.merged.count == 1 && r.changed == 1 && r.deleted == 1 && r.files == [ada.files[0].file])
+        // The file that only the older copy knew was written down before
+        #expect(k.unfinished().map(\.files) == [[ada.files[0].file]] && e.document.contacts[id: x] != nil)
+    }
+    @Test func aFolderIsThereAsAWholeOrNotAtAll() throws {
+        let p = Place(); try FileManager.default.createDirectory(at: p.url, withIntermediateDirectories: true)
+        func all() throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: p.url.path).sorted() }
+        #expect(throws: (any Error).self) { try Archive.folder("T", in: p.url) { try Data([1]).write(to: $0.appendingPathComponent("a")); throw Refusal("full") } }
+        #expect(try all().isEmpty)
+        #expect(throws: (any Error).self) { try Archive.folder("T", in: p.url) { _ in Archive.giveUp() } }
+        #expect(try all().isEmpty)
+        for _ in 0..<2 { _ = try Archive.folder("T", in: p.url) { try Data([1]).write(to: $0.appendingPathComponent("a")) } }
+        #expect(try all() == ["T", "T (2)"])
     }
     @Test func whereOthersNameThem() throws {
         var e = editor()

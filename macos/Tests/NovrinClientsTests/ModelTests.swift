@@ -302,4 +302,61 @@ import Testing
         #expect(!b.planned.contains { $0.day == first.day })
         #expect(SystemBoard.moment(first).hour == 9)
     }
+    /// Whatever calendar the Mac has, and wherever it is.
+    @Test func noticesComeInEveryCalendar() throws {
+        let n = try #require(Book(Sample.document()).notices(Stamp(Day(2026, 12, 30)!, 0)).last)
+        for i in [Calendar.Identifier.gregorian, .buddhist, .persian, .japanese, .islamicUmmAlQura, .hebrew, .indian] {
+            var c = Calendar(identifier: i), g = Calendar(identifier: .gregorian)
+            (c.timeZone, g.timeZone) = (TimeZone(identifier: "Asia/Tokyo")!, TimeZone(identifier: "Asia/Tokyo")!)
+            let m = SystemBoard.moment(n, c)
+            #expect(m.calendar == nil && m.timeZone == nil)
+            let at = try #require(c.date(from: m)), k = g.dateComponents([.year, .month, .day, .hour], from: at)
+            #expect(k.year == n.day.year && k.month == n.day.month && k.day == n.day.day && k.hour == 9, "\(i)")
+        }
+        let t = SystemBoard.trigger(n), k = Calendar(identifier: .gregorian).dateComponents([.year, .month, .day, .hour], from: try #require(t.nextTriggerDate()))
+        #expect(k.year == n.day.year && k.month == n.day.month && k.day == n.day.day && k.hour == 9)
+    }
+    /// Quitting right after a change waits for the notices.
+    @Test func whatIsNotPlannedYetIsKnown() async throws {
+        defer { clean() }
+        let m = try await model(), b = PretendBoard(), r = Reminding(m, b)
+        b.allowed = .allowed; r.delay = .seconds(600)
+        #expect(r.isAtWork); await r.settle(); #expect(!r.isAtWork)
+        m.attempt { try $0.note { $0.notices = true } }
+        #expect(r.isAtWork); await r.settle(); #expect(!r.isAtWork && !b.planned.isEmpty)
+        m.zoneChanged(); #expect(r.isAtWork)
+    }
+    /// The file with the data was moved away; the user goes on, finds it and puts it back. Its files are still there.
+    @Test func filesStayWhenTheDataMayComeBack() async throws {
+        defer { clean() }
+        var m: ClientsModel? = try await model()
+        let id = who(m!, "Ines")
+        m!.attach(try write("Plan.pdf", Demo.sheet()), to: id, asPicture: false)
+        #expect(await wait { !m!.isBusy && m!.document.contacts[id: id]?.files.count == 1 })
+        m!.saveNow()
+        let a = m!.document.contacts[id: id]!.files[0], away = other.appendingPathComponent("clients.json")
+        m = nil
+        try FileManager.default.moveItem(at: file, to: away)
+        m = try bare(nil)
+        #expect(await wait { m!.fault?.isGone == true })
+        m!.goOn(with: nil)
+        #expect(await wait { !m!.isBusy })
+        m = nil; m = try await model(nil); m = nil
+        try FileManager.default.removeItem(at: file); try FileManager.default.moveItem(at: away, to: file)
+        let n = try await model(nil)
+        #expect(n.document.contacts[id: id]?.files == [a] && n.keeper.get(a.file) != nil)
+    }
+    /// Reading the same file again has nothing to take back, so the button for it is not there.
+    @Test func undoAfterAnEmptyImportIsNotTheOneBefore() async throws {
+        defer { clean() }
+        let m = try await model(), u = try write("a.csv", Data("First name,Last name,E-mail\nAda,Quill,ada@quill.example\n".utf8))
+        for n in 0..<2 {
+            m.bring(u)
+            #expect(await wait { if case .bring(let j)? = m.sheet { !j.isWorking && !m.isBusy } else { false } })
+            guard case .bring(let j)? = m.sheet else { return }
+            await m.take(j)
+            #expect((m.toast?.button == nil) == (n == 1) && (n == 0 || m.toast?.text.contains("1 with nothing new") == true))
+        }
+        #expect(who(m, "Quill") != 0)
+    }
 }

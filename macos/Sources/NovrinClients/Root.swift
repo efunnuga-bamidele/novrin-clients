@@ -94,6 +94,6 @@ private struct FaultPage: View {
         .alert("Start with nothing?", isPresented: $isSure) {
             Button("Start Empty", role: .destructive) { model.goOn(with: nil) }
             Button("Cancel", role: .cancel) {}
-        } message: { Text(fault.isGone ? "Older copies stay." : "The damaged file is kept beside it, under another name.") }
+        } message: { Text(fault.isGone ? "Older copies stay. The files of your customers stay for 30 days, should your data come back." : "The damaged file is kept beside it, under another name.") }
     }
 }

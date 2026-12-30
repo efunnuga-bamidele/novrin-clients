@@ -426,7 +426,8 @@ import SwiftUI
         await enter(top(w))
         await expect("the form is closed", { w.attachedSheet == nil })
         (mayEnd, asked) = (true, .now)
-        NSApp.terminate(nil)
+        // As the menu does it, not from inside this task
+        RunLoop.main.perform { MainActor.assumeIsolated { NSApp.terminate(nil) } }
         try? await Task.sleep(for: .seconds(6))
     }
 }

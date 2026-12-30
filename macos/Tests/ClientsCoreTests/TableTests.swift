@@ -61,6 +61,26 @@ import Testing
         // It was a minute for a tenth of it
         #expect(clock.now - start < .seconds(20))
     }
+    /// A form of address alone is no name.
+    @Test func aFormOfAddressIsNoName() throws {
+        var s = try sheet("Anrede,First name,Last name,Company,Phone\nFirma,,,Müller GmbH,030 5550101\nHerr,,,,030 5550102\nFrau,Ada,Quill,,\n")
+        s.columns[0] = .title
+        let d = try s.read().drafts
+        #expect(d[0].contact.kind == .company && d[0].contact.name == "Müller GmbH" && d[0].company.isEmpty && d[0].contact.fields.contains(Field("Form of address", "Firma")))
+        #expect(d[1].contact.kind == .person && d[1].contact.last == "030 5550102" && d[2].contact.display.contains("Quill"))
+        // Without a name nobody is taken for the same
+        var e = editor(), a = person("", phone: "030 5550103"); a.title = "Herr"; try e.put(a)
+        var b = a; b.title = "Frau"
+        #expect(try Incoming.match([Incoming.Draft(b, line: 2)], e.document)[0].same == nil)
+    }
+    @Test func anotherBirthdayIsSaid() throws {
+        var e = editor(), a = person("Ada", "Quill"); a.dates = [Yearly("Birthday", month: 3, day: 4)]
+        let id = try e.put(a); a.dates = [Yearly("Birthday", month: 5, day: 6)]
+        let r = try e.take([(Incoming.Draft(a, line: 2), .join, id)])
+        #expect(r.joined == 1 && r.notes.contains { $0.contains("Ada Quill") } && e.document.contacts[id: id]?.dates.count == 2)
+        let again = try e.take([(Incoming.Draft(a, line: 2), .join, id)])
+        #expect(again.joined == 0 && again.same == 1)
+    }
     /// One full customer does not stop the others.
     @Test func aFullCustomerDoesNotStopTheRest() throws {
         var e = editor()

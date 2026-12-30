@@ -31,10 +31,13 @@ public struct Incoming: Sendable {
             if p.count > 1_000 { isMany = true }
             return Array(p.prefix(1_000))
         }
+        /// A company has no title; it is not lost.
+        mutating func keepTitle() { if !contact.title.isEmpty { contact.fields.insert(Field("Form of address", contact.title), at: 0); contact.title = "" } }
         /// Not more of anything than there may be; and somebody without a name gets one from the e-mail or number.
         mutating func finish() {
-            if contact.display.isEmpty, contact.kind == .person {
-                if !company.isEmpty { (contact.kind, contact.name, company) = (.company, company, ""); (contact.title, contact.first, contact.last) = ("", "", ""); if !role.isEmpty { contact.fields.insert(Field("Title", role), at: 0); role = "" } } else { contact.last = contact.emails.first?.text ?? contact.phones.first?.text ?? "" }
+            // “Firma” or “Mr” alone is no name
+            if contact.first.isEmpty, contact.last.isEmpty, contact.kind == .person {
+                if !company.isEmpty { (contact.kind, contact.name, company) = (.company, company, ""); keepTitle(); if !role.isEmpty { contact.fields.insert(Field("Title", role), at: 0); role = "" } } else { contact.last = contact.emails.first?.text ?? contact.phones.first?.text ?? "" }
             }
             func least<T>(_ a: inout [T]) { if a.count > Limits.many { a.removeLast(a.count - Limits.many); isMany = true } }
             least(&contact.phones); least(&contact.emails); least(&contact.webs); least(&contact.addresses); least(&contact.dates); least(&contact.fields); least(&contact.tags)
@@ -81,7 +84,7 @@ public struct Incoming: Sendable {
         }
         return out
         func one(_ c: Contact) -> Match {
-            let k = Key(isPerson: c.kind == .person, name: Doubles.name(c)), some = there.contains(k)
+            let k = Key(isPerson: c.kind == .person, name: Doubles.name(c)), some = !k.name.isEmpty && there.contains(k)
             var found: Set<ID> = []
             if some {
                 for m in c.emails { found.formUnion((byMail[Key(isPerson: k.isPerson, name: k.name, more: m.text.lowercased())] ?? []).prefix(3)) }
@@ -95,7 +98,7 @@ public struct Incoming: Sendable {
             return Match()
         }
     }
-    public struct Result: Equatable, Sendable { public var added = 0, joined = 0, left = 0, companies = 0, notes: [String] = [] }
+    public struct Result: Equatable, Sendable { public var added = 0, joined = 0, same = 0, left = 0, companies = 0, notes: [String] = [] }
 }
 extension Editor {
     /// All in one step. `photos` are already on the disk, under these names. `joins`: into whom.
@@ -105,7 +108,7 @@ extension Editor {
             var companies: [String: [ID]] = [:]
             d.contacts.forEach { if $0.kind == .company { companies[Words.fold($0.name), default: []].append($0.id) } }
             // Companies of the file first, so that people find them wherever they stand
-            var ids: [ID] = [], full = 0
+            var ids: [ID] = [], full = 0, doubtful: [String] = []
             for x in all {
                 guard x.choice != .leave else { out.left += 1; ids.append(0); continue }
                 var c = x.draft.contact
@@ -114,10 +117,11 @@ extension Editor {
                 if x.choice == .join, let id = x.into, let old = d.contacts[id: id] {
                     // Its own number and key end here: nobody ever saw them
                     var r: Contact
-                    do { r = try Merge(old, c).result } catch { throw Refusal("Line \(x.draft.line): \(error.localizedDescription)") }
+                    do { let m = try Merge(old, c); r = m.result; if !m.warnings.isEmpty { doubtful.append(old.display) } } catch { throw Refusal("Line \(x.draft.line): \(error.localizedDescription)") }
                     r.former = old.former
                     d.contacts.put(r)
-                    out.joined += 1; ids.append(id)
+                    if r == old { out.same += 1 } else { out.joined += 1 }
+                    ids.append(id)
                 } else {
                     c.id = d.number()
                     c.key = Contact.newKey()
@@ -148,6 +152,7 @@ extension Editor {
                     d.contacts.put(y)
                 }
             }
+            if !doubtful.isEmpty { out.notes.append("Look at \(doubtful.prefix(5).joined(separator: ", "))\(doubtful.count > 5 ? " and \(doubtful.count - 5) more" : ""): the name or birthday in the file is another one. Both are kept.") }
             if full > 0 { out.notes.append("\(full) \(full == 1 ? "customer has" : "customers have") \(Limits.many) tags or fields already, so the tag for all, or the name of the company, was not added there.") }
             if unclear > 0 { out.notes.append("For \(unclear) \(unclear == 1 ? "person" : "people") there is more than one company with the name in the file. The name became a field; link them by hand.") }
         }
@@ -270,7 +275,8 @@ public struct Sheet: Sendable {
             if isCompany == true || !name.isEmpty && full.isEmpty && d.contact.first.isEmpty && d.contact.last.isEmpty {
                 let all = [name, full, [d.contact.first, d.contact.last].filter { !$0.isEmpty }.joined(separator: " "), d.company].filter { !$0.isEmpty }
                 (d.contact.kind, d.contact.name) = (.company, all.first ?? "")
-                (d.contact.title, d.contact.first, d.contact.last, d.company) = ("", "", "", "")
+                d.keepTitle()
+                (d.contact.first, d.contact.last, d.company) = ("", "", "")
                 for x in all.dropFirst() where Words.fold(x) != Words.fold(d.contact.name) { d.contact.fields.append(Field("Contact", d.line(x))) }
                 if !d.role.isEmpty { d.contact.fields.append(Field("Title", d.role)); d.role = "" }
             } else {

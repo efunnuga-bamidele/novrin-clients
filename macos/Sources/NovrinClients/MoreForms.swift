@@ -89,6 +89,7 @@ struct ErasedForm: View {
                         if !d.named.isEmpty { Hint(text: "\(some(d.named.count, "earlier version")) still \(d.named.count == 1 ? "has" : "have") the name, e-mail or number, in a text or on another card. In Settings you can delete all earlier versions.") }
                         if !d.unread.isEmpty { Hint(text: "The app could not look into these, so the customer may be in them: \(d.unread.joined(separator: ", ")). In Settings you can delete all earlier versions.") }
                         ForEach(d.problems, id: \.self) { Hint(text: $0) }
+                        if !d.merged.isEmpty { Hint(text: "In \(d.merged.count) earlier \(d.merged.count == 1 ? "version" : "versions") they had been merged with another customer, who was taken out there too. In your present data the other customer is untouched.") }
                         if d.isOwed { Note("The app tries this again when it starts the next time.") }
                         if e.resumed == .nameless { Hint(text: "Whether texts about others or earlier versions still name them could not be looked up: the app keeps no name of somebody who is removed. Search for the name yourself.") } else { Note(Self.how) }
                         if let n = e.mentions, n > 0 { Hint(text: "\(n) \(n == 1 ? "text about another customer still seems" : "texts about other customers still seem") to name them. Search for the name to find them.") }

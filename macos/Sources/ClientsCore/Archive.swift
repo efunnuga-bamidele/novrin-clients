@@ -19,6 +19,19 @@ public enum Archive {
     private static let begun = Begun()
     /// When the app ends in the middle: half a copy has everything of the customers and does not stay.
     public static func giveUp() { begun.change { for u in $0 { try? FileManager.default.removeItem(at: u) } } }
+    /// A new folder that is there as a whole or not at all. When the name is taken, it gets a number.
+    public static func folder(_ name: String, in place: URL, _ body: (URL) throws -> Void) throws -> URL {
+        let f = FileManager.default, temporary = place.appendingPathComponent(".\(name).\(UUID().uuidString)", isDirectory: true)
+        begun.change { $0.insert(temporary) }
+        defer { begun.change { $0.remove(temporary) }; try? f.removeItem(at: temporary) }
+        try f.createDirectory(at: temporary, withIntermediateDirectories: false)
+        try body(temporary)
+        var u = place.appendingPathComponent(name, isDirectory: true), n = 2
+        while f.fileExists(atPath: u.path), n < 1_000 { u = place.appendingPathComponent("\(name) (\(n))", isDirectory: true); n += 1 }
+        // Does not write over anything either
+        try f.moveItem(at: temporary, to: u)
+        return u
+    }
     /// Beside the wanted place, then renamed: never half a file under the right name.
     static func pack(to u: URL, most: Int = Limits.archive, _ body: ((String, Data) throws -> Void) throws -> Void) throws {
         let temporary = u.deletingLastPathComponent().appendingPathComponent(".\(u.lastPathComponent).\(UUID().uuidString)")

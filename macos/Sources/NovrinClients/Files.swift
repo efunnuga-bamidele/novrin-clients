@@ -108,11 +108,7 @@ import UniformTypeIdentifiers
                 do {
                     let (made, count) = try await apart { () -> (URL, Int) in
                         let all = Export.all(d, b)
-                        var u = place.appendingPathComponent(name, isDirectory: true), n = 2
-                        while true {
-                            do { try FileManager.default.createDirectory(at: u, withIntermediateDirectories: false); break } catch CocoaError.fileWriteFileExists where n < 1_000 { u = place.appendingPathComponent("\(name) (\(n))", isDirectory: true); n += 1 }
-                        }
-                        for f in all { try f.data.write(to: u.appendingPathComponent(f.name), options: .withoutOverwriting) }
+                        let u = try Archive.folder(name, in: place) { t in for f in all { try f.data.write(to: t.appendingPathComponent(f.name), options: .withoutOverwriting) } }
                         return (u, all.count)
                     }
                     model.say("\(count) tables saved", button: "Show in Finder") { [self] in show(made) }

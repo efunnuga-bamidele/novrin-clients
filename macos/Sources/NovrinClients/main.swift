@@ -7,6 +7,7 @@ import SwiftUI
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private static let call = Notification.Name("org.novrin.clients.show")
     let model: ClientsModel, files: Files, board: any NoticeBoard
+    private var isEnding = false
     private var reminding: Reminding?, watching: [any NSObjectProtocol] = []
     private var appearance: NSKeyValueObservation?
     private(set) lazy var window: NSWindow = {
@@ -67,7 +68,8 @@ import SwiftUI
     /// A new day: at midnight, after sleep, when the clock or the zone was changed, and when the user comes back.
     private func watch() {
         let look: @Sendable (Notification) -> Void = { [model] _ in MainActor.assumeIsolated { model.tick() } }
-        for n in [Notification.Name.NSCalendarDayChanged, .NSSystemClockDidChange, .NSSystemTimeZoneDidChange, NSApplication.didBecomeActiveNotification] { watching.append(NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main, using: look)) }
+        for n in [Notification.Name.NSCalendarDayChanged, .NSSystemClockDidChange, NSApplication.didBecomeActiveNotification] { watching.append(NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main, using: look)) }
+        for n in [Notification.Name.NSSystemTimeZoneDidChange, NSLocale.currentLocaleDidChangeNotification] { watching.append(NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { [model] _ in MainActor.assumeIsolated { model.zoneChanged() } }) }
         watching.append(NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main, using: look))
         // Should one of them not come: a follow-up must not be missed
         let t = Timer(timeInterval: 60, repeats: true) { [model] _ in MainActor.assumeIsolated { model.tick() } }
@@ -102,7 +104,15 @@ import SwiftUI
             default: return .terminateNow
             }
         }
-        return .terminateNow
+        // What was just changed also changes the notices. macOS may take its time, but not for ever
+        guard let r = reminding, r.isAtWork, !isEnding else { return .terminateNow }
+        isEnding = true
+        let answer = { @MainActor [weak self] in if self?.isEnding == true { self?.isEnding = false; NSApp.reply(toApplicationShouldTerminate: true) } }
+        Task { await r.settle(); answer() }
+        // Not a task: should quitting come from inside of one, no other would run any more
+        let t = Timer(timeInterval: 3, repeats: false) { _ in MainActor.assumeIsolated { answer() } }
+        for m in [RunLoop.Mode.common, .modalPanel] { RunLoop.main.add(t, forMode: m) }
+        return .terminateLater
     }
     func applicationWillTerminate(_ notification: Notification) {
         // The copies that were lent to other programs

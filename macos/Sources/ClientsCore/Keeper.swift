@@ -29,6 +29,7 @@ public final class Keeper: @unchecked Sendable {
     private let turn = NSRecursiveLock(), most: Int
     /// What the file held when this app last read or wrote it.
     private var known: SHA256Digest?
+    var moment: Date { now() }
     /// Says that customers were saved here once, also when their file is gone before the first earlier version.
     private static let mark = ".used"
     private var mayWrite = false, lastCopy: Date?, lock: Int32 = -1, lastRevision: Int?
