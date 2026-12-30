@@ -43,6 +43,19 @@ public enum Attachments {
         return (Attachment(name: (name.isEmpty ? "Picture" : name) + ".jpg", file: self.name(out as Data), bytes: out.length), out as Data)
     }
 
+    /// To look at in the app, not larger than a screen.
+    public static func look(_ d: Data) throws -> CGImage {
+        guard let s = CGImageSourceCreateWithData(d as CFData, [kCGImageSourceShouldCache: false] as CFDictionary), let p = CGImageSourceCopyPropertiesAtIndex(s, 0, nil) as? [CFString: Any], let w = p[kCGImagePropertyPixelWidth] as? Int, let h = p[kCGImagePropertyPixelHeight] as? Int, w > 0, h > 0 else { throw Refusal("This is not a picture that the Mac can open.") }
+        guard w <= 30_000, h <= 30_000, w * h <= 150_000_000 else { throw Refusal("This picture is too large to be shown here. Save it and open it in another program.") }
+        guard let i = CGImageSourceCreateThumbnailAtIndex(s, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: 2_400] as CFDictionary) else { throw Refusal("This picture cannot be opened.") }
+        return i
+    }
+    /// The first 300,000 letters.
+    public static func text(_ d: Data) throws -> String {
+        let t = try Letters.read(d.count > 2_000_000 ? Data(d.prefix(2_000_000)) : d).text
+        return t.utf8.count > 300_000 ? String(t.prefix(300_000)) + "\n\n…" : t
+    }
+
     public enum Way: Equatable, Sendable { case pdf, picture, text, elsewhere, onlySave }
     /// How a file is opened. Nothing that runs is opened.
     public static func way(_ a: Attachment) -> Way {

@@ -139,7 +139,7 @@ public struct Editor: Sendable {
         return f.id
     }
     public mutating func remove(followUp id: ID) throws { try change("Remove Follow-Up") { $0.followUps.remove(id) } }
-    public struct Finished: Equatable, Sendable { public var next: Day?, missed = 0, isOver = false }
+    public struct Finished: Equatable, Sendable { public init() {}; public var next: Day?, missed = 0, isOver = false }
     /// Done: it goes into the history. A repeating one waits for its next date then, unless it is to stop.
     @discardableResult public mutating func finish(followUp id: ID, today: Day, stop: Bool = false) throws -> Finished {
         var out = Finished()

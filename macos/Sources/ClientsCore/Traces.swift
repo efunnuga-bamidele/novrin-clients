@@ -5,6 +5,7 @@ public struct Traces: Sendable {
     /// A place in the records of others where the name, e-mail or number still stands.
     public struct Mention: Identifiable, Equatable, Sendable { public var id: Int, contact: ID, place: String, text: String }
 
+    public typealias Found = (some: [Mention], count: Int)
     /// What the texts of others are searched for.
     static func words(_ c: Contact) -> [String] {
         let name = Words.fold(c.kind == .company ? c.name : [c.first, c.last].filter { !$0.isEmpty }.joined(separator: " "))
@@ -12,7 +13,7 @@ public struct Traces: Sendable {
         return ((name.contains(" ") || name.count >= 5 ? [name] : []) + c.emails.map { Words.fold($0.text) } + c.phones.filter { Doubles.number($0.text) != nil }.map { Words.fold($0.text) }).filter { !$0.isEmpty }
     }
     /// The first 200, and how many there are. Before or after the removal: what belongs to them does not count.
-    public static func mentions(of c: Contact, in d: Document) -> (some: [Mention], count: Int) {
+    public static func mentions(of c: Contact, in d: Document) -> Found {
         let words = Self.words(c).map { Array($0.utf8) }
         guard !words.isEmpty else { return ([], 0) }
         var out: [Mention] = [], count = 0
@@ -48,13 +49,38 @@ public struct Traces: Sendable {
         return (out, count)
     }
 }
+/// What has to be done after somebody was removed for good. Kept on the disk until it is done, without any name.
+public struct Erasure: Codable, Equatable, Sendable {
+    public var keys: [String], files: [String], isAlso: Bool
+    /// To look for the name in the older copies. Only in memory, never written.
+    var who: Contact?
+    private enum CodingKeys: CodingKey { case keys, files, isAlso }
+    /// `isAlso`: out of the older copies too.
+    public init(_ c: Contact, isAlso: Bool) { (keys, files, self.isAlso) = ([c.key] + c.former, c.stored, isAlso); who = c; who?.id = -1 }
+}
 extension Keeper {
+    private var note: URL { folder.appendingPathComponent(".erasing") }
+    /// Before the file is saved without them: then it can be finished also after a crash.
+    public func remember(_ all: [Erasure]) throws { try alone { if all.isEmpty { try? FileManager.default.removeItem(at: note) } else { try Self.write(JSONEncoder().encode(all), to: note) } } }
+    /// Those that were begun and not finished. Whoever is still in the file was not removed after all.
+    public func unfinished(_ d: Document) -> [Erasure] {
+        alone {
+            guard let all = (try? Data(contentsOf: note)).flatMap({ try? JSONDecoder().decode([Erasure].self, from: $0) }) else { return [] }
+            var there: Set<String> = []
+            d.contacts.forEach { there.insert($0.key) }
+            let left = all.filter { !$0.keys.contains(where: there.contains) }
+            if left.isEmpty { try? FileManager.default.removeItem(at: note) }
+            return left
+        }
+    }
     /// What was done with the files on this Mac.
     public struct Cleaned: Equatable, Sendable {
         /// Older copies out of which the person was taken.
         public var changed = 0
         /// Those that still hold the person, because the user wanted it so, or because writing failed.
         public var stay: [String] = []
+        /// Those without this person, where another card or a text still has the name, e-mail or number.
+        public var named: [String] = []
         /// Files that this app cannot look into.
         public var unread: [String] = []
         /// Files of the person that were deleted, and those that stay because another customer has the same.
@@ -68,18 +94,18 @@ extension Keeper {
         return (here + old).sorted { $0.lastPathComponent < $1.lastPathComponent }
     }
     /// After the person is out of the present file. `isAlso`: out of the older copies too. Files go only when nobody else has them, also not in an older copy.
-    public func clean(_ c: Contact, present d: Document, isAlso: Bool) -> Cleaned {
+    public func clean(_ e: Erasure, present d: Document) -> Cleaned {
         alone {
             var out = Cleaned(), used = d.files
-            let keys = Set([c.key] + c.former), own = Set(c.stored)
+            let keys = Set(e.keys), own = Set(e.files), isAlso = e.isAlso
             func has(_ x: Contact) -> Bool { keys.contains(x.key) || x.former.contains(where: keys.contains) }
-            var isAllRead = true, files = own
+            var files = own
             let all: [URL]
             do { all = try others() } catch { out.problems.append("The older copies could not be listed: \(error.localizedDescription)"); return out }
             for u in all {
                 autoreleasepool {
                     let name = u.lastPathComponent
-                    guard let data = try? Data(contentsOf: u), var x = try? FileFormat.decode(data) else { out.unread.append(name); isAllRead = false; return }
+                    guard let data = try? Data(contentsOf: u), var x = try? FileFormat.decode(data) else { out.unread.append(name); return }
                     let ids = Set(x.contacts.lazy.filter(has).map(\.id))
                     if !ids.isEmpty {
                         // In an older copy they may have had files that they have no more
@@ -90,6 +116,7 @@ extension Keeper {
                         } else { out.stay.append(name) }
                     }
                     used.formUnion(x.files)
+                    if ids.isEmpty || isAlso, let who = e.who, Traces.mentions(of: who, in: x).count > 0 { out.named.append(name) }
                 }
             }
             for f in files {
@@ -98,7 +125,6 @@ extension Keeper {
                 if used.contains(f) { out.kept += 1; continue }
                 do { try FileManager.default.removeItem(at: u); out.deleted += 1 } catch { out.problems.append("A file of the person could not be deleted: \(error.localizedDescription)") }
             }
-            _ = isAllRead
             closeOpened()
             return out
         }

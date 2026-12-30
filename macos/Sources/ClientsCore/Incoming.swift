@@ -214,7 +214,7 @@ public struct Sheet: Sendable {
     /// In which order the days were read.
     public var used: DayOrder? { order ?? settled.map { DayOrder.allCases[$0] } }
 
-    public struct Reading: Sendable { public var drafts: [Incoming.Draft] = [], unread: [(line: Int, why: String)] = [] }
+    public struct Reading: Sendable { public init() {}; public var drafts: [Incoming.Draft] = [], unread: [(line: Int, why: String)] = [] }
     public func read(halt: Halt = Halt()) throws -> Reading {
         var out = Reading()
         let way = used.flatMap { DayOrder.allCases.firstIndex(of: $0) }

@@ -81,8 +81,9 @@ Nothing is added before it was seen. Everything that was added is one step for u
 
 - **Remove** takes away a customer with history, follow-ups, work and links. It can be undone until the app is closed. Older copies still have the customer.
 - **Remove completely** is for good, and says so before. In this order: out of the data, the list for undo is emptied (all of it, because older steps hold the person too), the file is written without making an older copy of the state before, the files that no other customer has are deleted, and, unless switched off, the person is taken out of the older copies on this Mac.
+- Before that, the removal is written down in a small hidden file, `.erasing`, with hidden keys and checksums and no name. When the app is killed in between, it finishes at the next start and says so.
 - Customers have a hidden key that never changes and that a merge carries along. The older copies are searched by it, so that nobody else is taken out by mistake.
-- Afterwards the app says what it did, and **what it cannot do**: safe copies, exports and printed sheets that were saved elsewhere, backups such as Time Machine, and files it could not read. The names and days of the last safe copies are listed. To clean a safe copy: bring it back, remove the person, save a new one.
+- Afterwards the app says what it did, and **what it cannot do**: safe copies, exports and printed sheets that were saved elsewhere, backups such as Time Machine, and files it could not read. Older copies where another card or a text still has the name, e-mail or number are counted, because the app does not change those; all older copies can be deleted in Settings. The names and days of the last safe copies are listed. To clean a safe copy: bring it back, remove the person, save a new one.
 - Texts about *others* may still name the person. The app lists the places and changes nothing there.
 - Files that nothing uses any more, not even an older copy, are deleted when the app starts.
 - Deleted files are not overwritten on the disk. FileVault protects against somebody reading them there.
@@ -123,6 +124,7 @@ Pages: Today, Customers, Work, In Touch, Import and Doubles, Settings.
 - **Today**: late, today, the next 14 days, yearly days, and work whose day has passed.
 - **Customers**: the list with search; beside it the chosen one with one history. Search looks at everything, also the history, with each key; every word must fit; a telephone number is found however it is written.
 - **Quick entry** (⌘E): who, what, and if wanted what was agreed and when to follow up (`3d`, `2w`, `fri`, `12 Jan`). By keyboard alone; Return saves.
+- When a customer is asked for, whoever has the typed name comes before a company that only has such a person, and Return takes the first. Two of the same name are shown with their e-mail or number.
 - A form has one button; pressed, it is one step for undo. What cannot be read is marked, and never counts as an older value.
 - The example is an invented business, offered only while there is nothing of one's own.
 - Quitting saves first. When that fails, the app asks. A form with something typed asks too.

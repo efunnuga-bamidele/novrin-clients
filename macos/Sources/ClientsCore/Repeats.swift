@@ -64,6 +64,14 @@ public enum When {
         if let n = Int(digits), n > 0, n <= 9_999, !rest.isEmpty, let unit = ["D": 1, "DAY": 1, "DAYS": 1, "W": 7, "WEEK": 7, "WEEKS": 7][rest] { d = today.adding(days: n * unit) } else if let n = Int(digits), n > 0, n <= 2_000, let unit = ["M": 1, "MO": 1, "MONTH": 1, "MONTHS": 1, "Y": 12, "YEAR": 12, "YEARS": 12][rest] { d = today.adding(months: n * unit) } else { d = date(t, today, look) }
         return d.flatMap { $0 >= today && $0 <= Limits.last ? $0 : nil }
     }
+    /// Any day that is written whole, also one that has passed. Without a year it is this year, or the last one when that is still to come.
+    public static func day(_ s: String, today: Day, _ look: DayLook) -> Day? {
+        guard s.utf8.count <= 40 else { return nil }
+        let t = Words.fold(s)
+        guard let d = date(t, today, look) else { return nil }
+        let isWhole = t.split(whereSeparator: { " ./-,".contains($0) }).count == 3
+        return isWhole || d == today ? d : (0...8).lazy.compactMap { Day(today.year - $0, d.month, d.day) }.first { $0 <= today }
+    }
     private static func date(_ t: String, _ today: Day, _ look: DayLook) -> Day? {
         if let d = Day(text: t) { return d }
         let p = t.split(whereSeparator: { " ./-,".contains($0) }).map(String.init)

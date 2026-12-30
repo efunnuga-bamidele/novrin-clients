@@ -69,6 +69,12 @@ import Testing
         try e.edit(a, "x") { $0.dates = [Yearly("Birthday", month: 1, day: 5, year: 1990), Yearly("Far", month: 6, day: 1)] }
         #expect(Book(e.document).yearly(today: today, days: 30).map(\.day.text) == ["2027-01-05"])
     }
+    @Test func noticesHaveNoNames() {
+        let b = Book(Sample.document()), n = b.notices(Stamp(today, 539))
+        #expect(n.map(\.day.text).prefix(2) == ["2026-12-30", "2027-01-08"] && n[0].text == "2 follow-ups are due today.")
+        #expect(b.notices(Stamp(today, 540)).first?.day.text == "2027-01-08")
+        #expect(Book(Sample.many(2_000, entries: 0)).notices(Stamp(today, 0)).count == 50)
+    }
     @Test func totalsAreNeverMixed() throws {
         let t = Book.total([Deal(contact: 1, "a", step: 1, value: Money(plain: "0.1"), currency: "EUR", since: today), Deal(contact: 1, "b", step: 1, value: Money(plain: "0.2"), currency: "EUR", since: today), Deal(contact: 1, "c", step: 1, value: Money(5), currency: "CHF", since: today), Deal(contact: 1, "d", step: 1, currency: "EUR", since: today)])
         #expect(t.sums.map { "\($0.currency) \($0.sum.plain)" } == ["CHF 5", "EUR 0.3"] && t.without == 1)

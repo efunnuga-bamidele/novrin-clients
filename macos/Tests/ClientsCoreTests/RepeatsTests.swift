@@ -93,4 +93,12 @@ import Testing
         #expect(!Yearly("x", month: 2, day: 29, year: 1985).isRight && !Yearly("x", month: 2, day: 30).isRight && Yearly("x", month: 2, day: 29).isRight)
         #expect(Yearly("x", month: 1, day: 2).next(from: today).text == "2027-01-02" && Yearly("x", month: 12, day: 30).next(from: today) == today)
     }
+    /// For the history: a day that has been.
+    @Test func daysThatHaveBeen() {
+        let t = Day(2027, 3, 1)!
+        func d(_ s: String, _ l: DayLook = .words) -> String? { When.day(s, today: t, l)?.text }
+        #expect(d("28 Dec") == "2026-12-28" && d("1.3.") == "2027-03-01" && d("28.2.") == "2027-02-28" && d("29 Feb") == "2024-02-29")
+        #expect(d("28.12.2025") == "2025-12-28" && d("2025-12-28") == "2025-12-28" && d("3.4.27") == "2027-04-03" && d("12/28", .monthFirst) == "2026-12-28")
+        for s in ["", "31.2.", "x", "1", "99.99.", String(repeating: "1", count: 50)] { #expect(d(s) == nil, "\(s)") }
+    }
 }

@@ -99,14 +99,47 @@ import Testing
         try save(true)
         #expect(k.copies().count == 3)
         // First only here: the copies still have them, and their files stay for the copies
-        var r = k.clean(gone, present: e.document, isAlso: false)
+        var r = k.clean(Erasure(gone, isAlso: false), present: e.document)
         #expect(r.stay.count == 3 && r.changed == 0 && k.get(own.file) != nil && r.deleted == 0)
-        r = k.clean(gone, present: e.document, isAlso: true)
+        r = k.clean(Erasure(gone, isAlso: true), present: e.document)
         #expect(r.changed == 3 && r.stay.isEmpty && r.unread.isEmpty && r.problems.isEmpty && r.deleted == 2 && r.kept == 1)
         for s in ["Quillfeather", "Zebra", "xq@quill", "7777777", "Quillsister", own.file, old.file, "own-content", "old-content", gone.key] { #expect(p.holds(s).isEmpty, "\(s)") }
         // The other one is untouched, also in the copies
         #expect(k.get(shared.file) != nil && k.copies().allSatisfy { (try? k.read($0))?.contacts[id: stay]?.display == "Stay Here" })
         #expect(k.load() == .document(e.document))
+    }
+    /// The same person was there before under another card: that copy is not changed by itself, but it is said.
+    @Test func copiesWithAnotherCardOfTheSameAreNamed() throws {
+        let p = Place(), clock = Clock(), k = Keeper(folder: p.url, now: { clock.now })
+        _ = try k.claim(); _ = k.load()
+        var e = editor()
+        let first = try e.put(person("Xaveria", "Quillfeather"))
+        _ = try k.save(e.document, revision: 1); clock.now += 4_000
+        try e.remove(contact: first)
+        _ = try k.save(e.document, revision: 2); clock.now += 4_000
+        let again = try e.put(person("Xaveria", "Quillfeather")), c = e.document.contacts[id: again]!
+        try e.erase(contact: again)
+        _ = try k.save(e.document, revision: 3, withoutCopy: true)
+        let r = k.clean(Erasure(c, isAlso: true), present: e.document)
+        #expect(r.changed == 0 && r.named.count == 1)
+        // The name is never written into the note about it
+        try k.remember([Erasure(c, isAlso: true)])
+        #expect(p.holds("Quillfeather").allSatisfy { r.named.contains($0) })
+    }
+    @Test func aRemovalThatWasInterruptedIsFinished() throws {
+        let p = Place(), k = Keeper(folder: p.url)
+        _ = k.load()
+        var e = editor()
+        let id = try e.put(person("Ada", "Quill")), c = e.document.contacts[id: id]!, x = Erasure(c, isAlso: true)
+        #expect(k.unfinished(e.document).isEmpty)
+        try k.remember([x])
+        #expect(p.holds("Quill").isEmpty)
+        // The app ended before it was saved: nobody was removed
+        #expect(k.unfinished(e.document).isEmpty)
+        try k.remember([x]); try e.erase(contact: id)
+        #expect(k.unfinished(e.document).map(\.keys) == [x.keys])
+        try k.remember([])
+        #expect(k.unfinished(e.document).isEmpty)
     }
     @Test func copiesThatCannotBeReadAreNamed() throws {
         let p = Place(), clock = Clock(), k = Keeper(folder: p.url, now: { clock.now })
@@ -117,7 +150,7 @@ import Testing
         try Data("broken Ada Quill".utf8).write(to: p.url.appendingPathComponent("clients damaged 2026-01-01 10.00.00.json"))
         c = e.document.contacts[id: id]!
         try e.erase(contact: id); _ = try k.save(e.document, revision: 3, withoutCopy: true)
-        let r = k.clean(c, present: e.document, isAlso: true)
+        let r = k.clean(Erasure(c, isAlso: true), present: e.document)
         #expect(r.unread == ["clients damaged 2026-01-01 10.00.00.json"] && r.changed == 1)
         #expect(try k.deleteOthers().isEmpty && p.holds("Quill").isEmpty)
     }
