@@ -96,6 +96,8 @@ func jpeg(_ w: Int, _ h: Int, type: String = "public.jpeg") -> Data {
         #expect(throws: (any Error).self) { try read(String(repeating: "BEGIN:VCARD\nFN:A\nEND:VCARD\n", count: 100_001)) }
         let d = try card("FN:A B\r\n" + String(repeating: "TEL:1;2\r\n", count: 5) + (0..<3_000).map { "TEL:\($0)\r\n" }.joined() + "NOTE:" + String(repeating: ";,\\", count: 500_000))
         #expect(d.contact.phones.count == 100 && d.warnings.contains { $0.contains("more than 100") })
+        let t = try card("FN:A B\r\n" + (0..<200).map { n in "CATEGORIES:" + (0..<1_000).map { "t\(n * 1_000 + $0)" }.joined(separator: ",") + "\r\n" }.joined() + "NOTE:" + String(repeating: "x", count: 9_999) + String(repeating: "\r\nNOTE:abcde", count: 1_500))
+        #expect(t.contact.tags.count == 100 && t.warnings.count == 2)
         let h = Halt(); h.stop()
         #expect(throws: (any Error).self) { try CardFile(Data("BEGIN:VCARD\nFN:A\nEND:VCARD".utf8), today: today, halt: h) }
     }

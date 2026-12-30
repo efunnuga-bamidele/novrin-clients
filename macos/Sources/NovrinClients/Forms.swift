@@ -155,7 +155,7 @@ struct LinkForm: View {
     }
     var body: some View {
         let me = model.document.name(id), them = other == 0 ? "the other" : model.document.name(other)
-        Form(model: model, title: "\(me) belongs with", button: old == nil ? "Link" : "Save", isReady: { other != 0 }, go: {
+        Form(model: model, title: "\(me) belongs with", button: old == nil ? "Link" : "Save", loss: { role != (old?.role ?? "") ? "What you typed is not saved" : nil }, isReady: { other != 0 }, go: {
             let r = Words.clean(role)
             try model.edit { try $0.put(ClientsCore.Link(id: old?.id ?? 0, from: isFrom ? id : other, to: isFrom ? other : id, role: r)) }
             return "Linked"
@@ -185,7 +185,7 @@ struct EntryForm: View {
     }
     var body: some View {
         let isNew = old.id == 0, st = model.style
-        Form(model: model, title: isNew ? "Write down" : "Change the entry", button: "Save", width: 540, loss: { e.text != old.text || e.agreed != old.agreed || !plan.isBlank ? "What you typed is not saved" : nil }, isReady: { e.contact != 0 && !(e.text.isBlank && e.agreed.isBlank) && day != nil }, go: {
+        Form(model: model, title: isNew ? "Write down" : "Change the entry", button: "Save", width: 540, loss: { (isNew ? e.text != old.text || e.agreed != old.agreed || next != nil : e != old || day != old.at.day || time != old.at.minute) || !plan.isBlank ? "What you typed is not saved" : nil }, isReady: { e.contact != 0 && !(e.text.isBlank && e.agreed.isBlank) && day != nil }, go: {
             var x = e
             (x.text, x.agreed, x.at) = (Words.lines(e.text), Words.lines(e.agreed), Stamp(day!, time))
             let f = next.map { d in FollowUp(contact: x.contact, Words.clean(plan.isBlank ? (x.agreed.isEmpty ? x.text : x.agreed) : plan), day: d) }, today = model.today
@@ -241,7 +241,7 @@ struct FollowForm: View {
     }
     var body: some View {
         let isNew = old.id == 0, st = model.style
-        Form(model: model, title: isNew ? "New follow-up" : "Change the follow-up", button: isNew ? "Add" : "Save", width: 500, loss: { f.text != old.text ? "What you typed is not saved" : nil }, isReady: { f.contact != 0 && !f.text.isBlank && day != nil && (!repeats || every != nil) }, go: {
+        Form(model: model, title: isNew ? "New follow-up" : "Change the follow-up", button: isNew ? "Add" : "Save", width: 500, loss: { (isNew ? !f.text.isBlank : f != old || day != old.day || repeats != (old.repeats != nil) || day.flatMap(series) != old.repeats) ? "What you typed is not saved" : nil }, isReady: { f.contact != 0 && !f.text.isBlank && day != nil && (!repeats || every != nil) }, go: {
             var x = f
             (x.text, x.day, x.repeats) = (Words.clean(f.text), day!, series(day!))
             try model.edit { try $0.put(x) }
@@ -286,12 +286,12 @@ struct DealForm: View {
     init(model: ClientsModel, old: Deal) { (self.model, self.old) = (model, old); _x = State(initialValue: old); _wanted = State(initialValue: old.contact == 0 ? 0 : 1) }
     var body: some View {
         let isNew = old.id == 0, st = model.style
-        Form(model: model, title: isNew ? "New work" : "Change the work", button: isNew ? "Add" : "Save", width: 500, loss: { x.title != old.title || x.note != old.note || x.value != old.value ? "What you typed is not saved" : nil }, isReady: { x.contact != 0 && !x.title.isBlank }, go: {
-            var d = x, today = model.today
+        Form(model: model, title: isNew ? "New work" : "Change the work", button: isNew ? "Add" : "Save", width: 500, loss: { (isNew ? !x.title.isBlank || !x.note.isBlank || x.value != old.value : x != old) ? "What you typed is not saved" : nil }, isReady: { x.contact != 0 && !x.title.isBlank }, go: {
+            var d = x
+            let today = model.today
             (d.title, d.note) = (Words.clean(x.title), Words.lines(x.note))
             if d.step != old.step { d.closed = nil }
             try model.edit { try $0.put(d, today: today) }
-            today = model.today
             return isNew ? "Work added" : "Saved"
         }) {
             WhoLine(model: model, id: $x.contact) { wanted += 1 }
@@ -313,7 +313,7 @@ struct StepsForm: View {
     init(model: ClientsModel) { self.model = model; _all = State(initialValue: model.document.steps.map { Line(s: $0) }) }
     private func move(_ n: Int, _ by: Int) { if all.indices.contains(n + by) { all.swapAt(n, n + by) } }
     var body: some View {
-        Form(model: model, title: "Steps of the board", button: "Save", width: 520, isReady: { all.allSatisfy { !$0.s.name.isBlank } }, go: {
+        Form(model: model, title: "Steps of the board", button: "Save", width: 520, loss: { all.map(\.s) != model.document.steps ? "The changed steps are not saved" : nil }, isReady: { all.allSatisfy { !$0.s.name.isBlank } }, go: {
             let new = all.map { Step(id: $0.s.id, Words.clean($0.s.name), $0.s.kind) }, today = model.today
             if new != model.document.steps { try model.edit { try $0.put(steps: new, today: today) } }
             return "Saved"

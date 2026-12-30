@@ -56,6 +56,13 @@ import Testing
         #expect(b.find("ines hinge").map(\.inHistory) == [true] && b.find("ines xyz").isEmpty)
         #expect(b.find("", kind: .company).count == 4 && b.find("", tag: "private").count == 4)
     }
+    @Test func aNumberIsFoundFromHomeAndAbroad() throws {
+        var e = editor()
+        let a = try e.put(person("Ada", phone: "030 555 0101")), b = try e.put(person("Ben", phone: "+49 40 1234567")); try e.put(person("Cleo", phone: "030 555 0102"))
+        let k = Book(e.document)
+        for q in ["+49 30 5550101", "0049305550101", "0305550101", "555 0101"] { #expect(k.find(q).map(\.id) == [a], "\(q)") }
+        #expect(k.find("+49 40 1234567").map(\.id) == [b])
+    }
     @Test func quietAndYearly() throws {
         var e = editor()
         let a = try e.put(person("Ada")), k = try e.put(firm("Wood")), o = try e.put(person("Old")), never = try e.put(person("Never"))

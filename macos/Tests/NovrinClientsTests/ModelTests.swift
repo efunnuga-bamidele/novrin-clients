@@ -147,7 +147,69 @@ import Testing
         try FileFormat.encode(e.document).write(to: file)
         #expect(!holds("ines@carvalho").isEmpty)
         let n = try await model()
-        #expect(holds("ines@carvalho").isEmpty && n.messages.count == 1 && n.document.contacts.count == 12)
+        #expect(holds("ines@carvalho").isEmpty && n.messages.isEmpty && n.document.contacts.count == 12)
+        // The result is shown as always, and that nobody could look for the name
+        guard case .erased(let x)? = n.sheet else { Issue.record("Nothing is said"); return }
+        #expect(x.resumed == .nameless && x.done?.changed == 1 && x.done?.isOwed == false && n.keeper.unfinished().isEmpty)
+    }
+    /// Killed after it was written down, before the file was saved: the user had confirmed it, so it is done, and said.
+    @Test func aRemovalKilledBeforeSavingIsDone() async throws {
+        defer { clean() }
+        var m: ClientsModel? = try await model()
+        let c = m!.document.contacts[id: who(m!, "Ines")]!
+        try m!.keeper.keepCopy(); try m!.keeper.remember([Erasure(c, isAlso: true)])
+        m = nil
+        // One more older copy, damaged: it cannot be looked into, and that is said
+        try Data("Ines Carvalho {".utf8).write(to: folder.appendingPathComponent("Earlier versions/clients 2020-01-01 10.00.00.json"))
+        let n = try await model()
+        guard case .erased(let x)? = n.sheet else { Issue.record("Nothing is said"); return }
+        #expect(x.resumed == .named && x.name == c.display && x.done?.unread.count == 1 && x.done?.changed == 1)
+        #expect(n.document.contacts[id: c.id] == nil && holds("ines@carvalho").isEmpty && n.keeper.unfinished().isEmpty)
+    }
+    /// The same, but the file was damaged too and the user goes on with an older copy that still has the person.
+    @Test func aRemovalIsNotForgottenWithAnOlderCopy() async throws {
+        defer { clean() }
+        var m: ClientsModel? = try await model()
+        let c = m!.document.contacts[id: who(m!, "Ines")]!
+        try m!.keeper.keepCopy(); try m!.keeper.remember([Erasure(c, isAlso: true)])
+        m = nil
+        try Data("{".utf8).write(to: file)
+        let n = try bare(nil)
+        #expect(await wait { n.fault != nil })
+        n.goOn(with: n.copies.first)
+        #expect(await wait { !n.isBusy })
+        #expect(n.document.contacts[id: c.id] == nil && holds("ines@carvalho").isEmpty)
+    }
+    /// An older copy that cannot be written: said, noted, and tried again at the next start.
+    @Test func whatCouldNotBeWrittenIsTriedAgain() async throws {
+        defer { clean() }
+        let old = folder.appendingPathComponent("Earlier versions")
+        func close(_ on: Bool) throws { try FileManager.default.setAttributes([.posixPermissions: on ? 0o500 : 0o700], ofItemAtPath: old.path) }
+        defer { try? close(false) }
+        var m: ClientsModel? = try await model()
+        let id = who(m!, "Ines")
+        try m!.keeper.keepCopy(); try close(true)
+        m!.erase(id, isAlso: true)
+        #expect(await wait { !m!.isBusy })
+        if case .erased(let x)? = m!.sheet { #expect(x.done?.isOwed == true && x.done?.stay.count == 1) } else { Issue.record("Nothing is said") }
+        #expect(m!.keeper.unfinished().count == 1 && !holds("ines@carvalho").isEmpty)
+        m = nil
+        try close(false)
+        let n = try await model()
+        #expect(holds("ines@carvalho").isEmpty && n.keeper.unfinished().isEmpty)
+    }
+    /// The window with a file of the person goes too.
+    @Test func openFilesOfTheRemovedAreClosed() async throws {
+        defer { clean() }
+        let m = try await model(), id = who(m, "Ines"), f = Files(m)
+        m.attach(try write("Note.txt", Data("Secret".utf8)), to: id, asPicture: false)
+        #expect(await wait { !m.isBusy && m.document.contacts[id: id]?.files.count == 1 })
+        let a = m.document.contacts[id: id]!.files[0]
+        var closed: [String] = []
+        let old = m.closing; m.closing = { closed += $0; old($0) }
+        m.erase(id, isAlso: false)
+        #expect(await wait { !m.isBusy })
+        #expect(closed.contains(a.file) && f.readers.isEmpty)
     }
 
     // MARK: Copies and files

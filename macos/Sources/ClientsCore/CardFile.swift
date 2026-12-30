@@ -158,7 +158,7 @@ public struct CardFile: Sendable {
     private static func draft(_ lines: [Line], _ start: Int, _ how: Letters, _ today: Day, _ points: inout Int, _ counts: inout [String: Int], _ noPicture: inout Int) -> Incoming.Draft {
         var labels: [String: String] = [:], full = "", names: [String] = [], isCompany = false, org: [String] = [], role = "", job = ""
         for l in lines where l.name == "X-ABLABEL" && !l.group.isEmpty { labels[l.group] = Words.clean(pieces(text(l, how), at: nil).joined().replacingOccurrences(of: "_$!<", with: "").replacingOccurrences(of: ">!$_", with: "")) }
-        var d = Incoming.Draft(Contact(.person, since: today), line: start)
+        var d = Incoming.Draft(Contact(.person, since: today), line: start), notes: [String] = []
         for l in lines {
             func all(_ sign: UInt8? = nil) -> [String] { pieces(text(l, how), at: sign) }
             func one() -> String { all().joined() }
@@ -182,8 +182,8 @@ public struct CardFile: Sendable {
                 let without = l.parameters.first { $0.name == "X-APPLE-OMIT-YEAR" }.flatMap { Int($0.value) }, t = one()
                 let name = l.name == "BDAY" ? Yearly.birthday : l.name == "X-ABDATE" ? (labels[l.group].flatMap { $0.isEmpty ? nil : $0 } ?? "Day") : "Anniversary"
                 if let x = day(t, without: without) { d.contact.dates.append(Yearly(name, month: x.month, day: x.day, year: x.year)) } else if !t.isEmpty { d.contact.fields.append(Field(name, d.line(t, 1_000))); d.warnings.append("“\(Words.short(t, 40))” is not read as a day and became a field.") }
-            case "NOTE": let t = d.lines(one()); if !t.isEmpty { d.contact.note = d.lines(d.contact.note.isEmpty ? t : d.contact.note + "\n\n" + t) }
-            case "CATEGORIES": for t in all(44) { let x = Words.clean(t); if !x.isEmpty, !d.contact.tags.contains(where: { Words.fold($0) == Words.fold(x) }) { d.contact.tags.append(x) } }
+            case "NOTE": let t = d.lines(one()); if !t.isEmpty { notes.append(t) }
+            case "CATEGORIES": if d.contact.tags.count < Limits.many { for t in all(44) { d.tag(t) } } else { d.isMany = true }
             case "PHOTO", "LOGO":
                 guard d.photo == nil else { noPicture += 1; continue }
                 if let p = photo(l), let x = try? Attachments.picture(p, name: "Picture", points: &points) { d.photo = x.1 } else { noPicture += 1 }
@@ -201,6 +201,7 @@ public struct CardFile: Sendable {
             default: counts[l.name, default: 0] += 1
             }
         }
+        d.contact.note = notes.count == 1 ? notes[0] : d.lines(notes.joined(separator: "\n\n"))
         func name(_ n: Int) -> String { names.count > n ? pieces(names[n], at: 44).filter { !$0.isEmpty }.joined(separator: " ") : "" }
         let last = d.line(name(0)), first = d.line([name(1), name(2)].filter { !$0.isEmpty }.joined(separator: " ")), company = d.line(org.first ?? "")
         // Many programs write companies as a card with nothing but the company

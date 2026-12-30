@@ -131,15 +131,15 @@ import Testing
         _ = k.load()
         var e = editor()
         let id = try e.put(person("Ada", "Quill")), c = e.document.contacts[id: id]!, x = Erasure(c, isAlso: true)
-        #expect(k.unfinished(e.document).isEmpty)
+        #expect(k.unfinished().isEmpty)
         try k.remember([x])
         #expect(p.holds("Quill").isEmpty)
-        // The app ended before it was saved: nobody was removed
-        #expect(k.unfinished(e.document).isEmpty)
-        try k.remember([x]); try e.erase(contact: id)
-        #expect(k.unfinished(e.document).map(\.keys) == [x.keys])
+        // The app ended before it was saved: it is not forgotten, and says whom it is about
+        #expect(k.unfinished().map(\.keys) == [x.keys] && k.unfinished()[0].isAbout(c))
+        try e.erase(contact: id)
+        #expect(k.unfinished().map(\.keys) == [x.keys])
         try k.remember([])
-        #expect(k.unfinished(e.document).isEmpty)
+        #expect(k.unfinished().isEmpty)
     }
     @Test func copiesThatCannotBeReadAreNamed() throws {
         let p = Place(), clock = Clock(), k = Keeper(folder: p.url, now: { clock.now })
@@ -178,8 +178,56 @@ import Testing
         #expect(m.count == 2 && m.some.map(\.place) == ["Note", "History"] && m.some.allSatisfy { $0.contact == b })
         try e.erase(contact: a)
         #expect(Traces.mentions(of: c, in: e.document).count == 2)
-        // A short first name alone is not looked for
-        #expect(Traces.mentions(of: person("Ben"), in: e.document).count == 0)
+        // Also a short name, but only as a word
+        #expect(Traces.mentions(of: person("Ben"), in: e.document).count == 1 && Traces.mentions(of: person("Be"), in: e.document).count == 0)
+    }
+    /// A number written in another way is still the number of that person.
+    @Test func numbersOfTheRemovedAreFoundHoweverWritten() throws {
+        func count(_ own: String, _ text: String) throws -> Int {
+            var e = editor()
+            let a = try e.put(person("Ada", "Quill", phone: own)), b = try e.put(person("Ben", "Alt"))
+            try e.put(Entry(contact: b, .note, at: Stamp(today), text), today: today)
+            return Traces.mentions(of: e.document.contacts[id: a]!, in: e.document).count
+        }
+        for t in ["Reach her under 0305550101", "or +49 30 5550101", "0049 (30) 555-0101.", "+49 (0)30 555 0101", "030/5550101, evenings"] { #expect(try count("030 555 0101", t) == 1 && count("+49 30 5550101", t) == 1, "\(t)") }
+        for t in ["030 5550102", "5 of 30, 10 of 1", "Order 77 on 12 March"] { #expect(try count("030 555 0101", t) == 0, "\(t)") }
+        var e = editor(); let f = try e.put(firm("BMW")), b = try e.put(person("Ben")); try e.edit(b, "x") { $0.note = "Works for BMW." }
+        #expect(Traces.mentions(of: e.document.contacts[id: f]!, in: e.document).count == 1)
+    }
+    /// What the app writes it can also read; too large is not called damaged.
+    @Test func tooLargeIsRefusedBeforeItIsWritten() throws {
+        let p = Place(), k = Keeper(folder: p.url, most: 20_000)
+        _ = k.load()
+        var e = editor(); let id = try e.put(person("Ada"))
+        #expect(try k.save(e.document, revision: 1).warning == nil)
+        let good = try Data(contentsOf: k.file)
+        try e.edit(id, "x") { $0.note = String(repeating: "x", count: 10_000) }
+        try e.put(Entry(contact: id, .note, at: Stamp(today), String(repeating: "x", count: 10_000)), today: today)
+        #expect(refusal { _ = try k.save(e.document, revision: 2) }.contains("could not open it again"))
+        #expect(try Data(contentsOf: k.file) == good)
+        #expect(Trouble.large.text.contains("larger than") && !Trouble.large.text.contains("damaged"))
+    }
+    /// The ending is what the Mac goes by: it stays, and what is judged is the name that is written.
+    @Test func aLongNameKeepsItsEnding() {
+        for n in ["command", "terminal", "webloc"] {
+            let a = Attachment(name: String(repeating: "A", count: 149 - n.count) + "." + n + ".docx", file: "", bytes: 1), t = Attachments.fileName(a.name, 150)
+            #expect(t.hasSuffix(".docx") && t.count <= 150 && Attachments.way(a) == .elsewhere)
+        }
+        #expect(Attachments.fileName(String(repeating: "ü", count: 300) + ".pdf", 150).hasSuffix(".pdf"))
+        #expect(Attachments.fileName("a/b:c.pdf") == "a-b-c.pdf" && Attachments.fileName("..") == "Unnamed" && Attachments.fileName("Offer no. 5 for Ada") == "Offer no. 5 for Ada")
+        for n in ["url", "provisionprofile", "vncloc", "ps1"] { #expect(Attachments.way(Attachment(name: "a." + n, file: "", bytes: 1)) == .onlySave) }
+    }
+    /// Ended in the middle of a safe copy: no half copy stays beside it.
+    @Test func halfACopyDoesNotStay() throws {
+        let p = Place(); try FileManager.default.createDirectory(at: p.url, withIntermediateDirectories: true)
+        #expect(throws: (any Error).self) {
+            try Archive.pack(to: p.url.appendingPathComponent("a.zip")) { add in
+                try add("x", Data([1]))
+                #expect(try FileManager.default.contentsOfDirectory(atPath: p.url.path).count == 1)
+                Archive.giveUp()
+                #expect(try FileManager.default.contentsOfDirectory(atPath: p.url.path).isEmpty)
+            }
+        }
     }
 
     // MARK: Safe copies and the file about one person

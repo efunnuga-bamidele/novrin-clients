@@ -71,7 +71,7 @@ public struct Contact: Identifiable, Hashable, Codable, Sendable {
         let w = kind == .company ? name.split(separator: " ").prefix(2).map(String.init) : [first, last].filter { !$0.isEmpty }
         return w.compactMap(\.first).map { String($0).uppercased() }.joined()
     }
-    var stored: [String] { (picture.map { [$0.file] } ?? []) + files.map(\.file) }
+    public var stored: [String] { (picture.map { [$0.file] } ?? []) + files.map(\.file) }
 }
 
 /// Two customers that belong together: `from` is the `role` of `to`.

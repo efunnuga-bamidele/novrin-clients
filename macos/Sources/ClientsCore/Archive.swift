@@ -8,15 +8,23 @@ public enum Archive {
         do throws(Refusal) { try Check.document(d) } catch { throw Refusal("The data has a mistake and is not written: \(error.text)") }
         var gone: [String] = []
         try pack(to: u, most: most) { add in
-            try add(main, FileFormat.encode(d))
+            let data = try FileFormat.encode(d)
+            guard data.count <= Limits.file else { throw Refusal("The data is larger than \(Limits.file / 1_048_576) MB. The app could not read such a copy.") }
+            try add(main, data)
             for f in d.files.sorted() { try autoreleasepool { if let x = files(f) { try add("Files/" + f, x) } else { gone.append(f) } } }
         }
         return gone
     }
+    private final class Begun: @unchecked Sendable { private let lock = NSLock(); private var all: Set<URL> = []; func change(_ go: (inout Set<URL>) -> Void) { lock.withLock { go(&all) } } }
+    private static let begun = Begun()
+    /// When the app ends in the middle: half a copy has everything of the customers and does not stay.
+    public static func giveUp() { begun.change { for u in $0 { try? FileManager.default.removeItem(at: u) } } }
     /// Beside the wanted place, then renamed: never half a file under the right name.
     static func pack(to u: URL, most: Int = Limits.archive, _ body: ((String, Data) throws -> Void) throws -> Void) throws {
         let temporary = u.deletingLastPathComponent().appendingPathComponent(".\(u.lastPathComponent).\(UUID().uuidString)")
         guard FileManager.default.createFile(atPath: temporary.path, contents: nil, attributes: [.posixPermissions: 0o600]) else { throw Refusal("Nothing can be written there.") }
+        begun.change { $0.insert(temporary) }
+        defer { begun.change { $0.remove(temporary) } }
         var isDone = false
         defer { if !isDone { try? FileManager.default.removeItem(at: temporary) } }
         let h = try FileHandle(forWritingTo: temporary)

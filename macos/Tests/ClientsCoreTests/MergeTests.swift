@@ -48,6 +48,15 @@ import Testing
         var d = person("Anna", "Berg"); d.title = "Dr"
         #expect(try name(person("Anna", "Berg"), d) == ("Dr Anna Berg", false))
         #expect(throws: (any Error).self) { try Merge(person("A"), firm("A")) }
+        // A title that both have does not make one of two people
+        var x = person("Anna"), y = person("", "Berg"); (x.title, y.title) = ("Dr", "Dr")
+        #expect(try name(x, y) == ("Dr Anna", true))
+    }
+    @Test func aNoteInsideAnotherIsNotTheSame() throws {
+        func note(_ s: String, _ t: String) throws -> String { var a = person("Anna"), b = person("Anna"); (a.note, b.note) = (s, t); return try Merge(a, b).result.note }
+        #expect(try note("Do not call before 9", "call before 9") == "Do not call before 9\n\ncall before 9")
+        #expect(try note("call before 9", "Do not call before 9") == "call before 9\n\nDo not call before 9")
+        #expect(try note("One\nTwo", "Two") == "One\nTwo" && note("Two", "One\nTwo") == "One\nTwo" && note("", "A") == "A" && note("A", "A") == "A" && note("A", "") == "A")
     }
     @Test func beyondALimitNothingHappens() throws {
         var e = editor(), a = person("Anna", "Berg"), b = person("Anna", "Berg")

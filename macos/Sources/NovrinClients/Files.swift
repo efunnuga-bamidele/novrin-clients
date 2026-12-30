@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
     let model: ClientsModel
     weak var window: NSWindow?
     private(set) var readers: [Reader] = []
-    init(_ m: ClientsModel) { model = m }
+    init(_ m: ClientsModel) { model = m; m.closing = { [weak self] gone in for r in self?.readers ?? [] where gone.contains(r.file) { r.window.close() } } }
 
     func show(_ u: URL) { NSWorkspace.shared.activateFileViewerSelecting([u]) }
     private func fail(_ s: String, _ e: any Error) { model.messages.append("\(s): \(e.localizedDescription)") }

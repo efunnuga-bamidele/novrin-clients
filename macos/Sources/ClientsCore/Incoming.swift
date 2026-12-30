@@ -5,25 +5,40 @@ public struct Incoming: Sendable {
     /// One line or card.
     public struct Draft: Identifiable, Sendable, Equatable {
         public var contact: Contact, company = "", role = "", photo: Data?, line: Int, warnings: [String] = []
-        var isCut = false
+        var isCut = false, isMany = false
+        /// What is there already, so that nothing is compared with everything before it.
+        private var seen: Set<String> = []
+        public static func == (a: Draft, b: Draft) -> Bool { a.contact == b.contact && a.company == b.company && a.role == b.role && a.photo == b.photo && a.line == b.line && a.warnings == b.warnings }
         public var id: Int { line }
         init(_ c: Contact, line: Int) { (contact, self.line) = (c, line) }
         /// One line of text; when it is too long it is shortened, and that is said.
         mutating func line(_ s: String, _ most: Int = Limits.text) -> String { if !Words.fits(s.trimmingCharacters(in: .whitespacesAndNewlines), most) { isCut = true }; return Words.clean(s, most: most) }
         mutating func lines(_ s: String, _ most: Int = Limits.note) -> String { if !Words.fits(s.trimmingCharacters(in: .whitespacesAndNewlines), most) { isCut = true }; return Words.lines(s, most: most) }
         mutating func add(_ to: WritableKeyPath<Contact, [Reach]>, _ label: String, _ s: String) {
+            // The work ends here too, not only the list: one cell may hold millions
+            guard contact[keyPath: to].count < Limits.many else { isMany = true; return }
             let t = line(s)
-            if !t.isEmpty, !contact[keyPath: to].contains(where: { $0.text == t && $0.label == label }) { contact[keyPath: to].append(Reach(line(label), t)) }
+            if !t.isEmpty, seen.insert("\(to.hashValue) \(label)\n\(t)").inserted { contact[keyPath: to].append(Reach(line(label), t)) }
+        }
+        mutating func tag(_ s: String) {
+            guard contact.tags.count < Limits.many else { isMany = true; return }
+            let t = line(s)
+            if !t.isEmpty, seen.insert("tag " + Words.fold(t)).inserted { contact.tags.append(t) }
+        }
+        /// The parts of a cell that are looked at.
+        mutating func parts(_ s: String, _ isEnd: (Character) -> Bool) -> [Substring] {
+            let p = s.split(maxSplits: 1_000, whereSeparator: isEnd)
+            if p.count > 1_000 { isMany = true }
+            return Array(p.prefix(1_000))
         }
         /// Not more of anything than there may be; and somebody without a name gets one from the e-mail or number.
         mutating func finish() {
-            var isMany = false
+            if contact.display.isEmpty, contact.kind == .person {
+                if !company.isEmpty { (contact.kind, contact.name, company) = (.company, company, ""); (contact.title, contact.first, contact.last) = ("", "", ""); if !role.isEmpty { contact.fields.insert(Field("Title", role), at: 0); role = "" } } else { contact.last = contact.emails.first?.text ?? contact.phones.first?.text ?? "" }
+            }
             func least<T>(_ a: inout [T]) { if a.count > Limits.many { a.removeLast(a.count - Limits.many); isMany = true } }
             least(&contact.phones); least(&contact.emails); least(&contact.webs); least(&contact.addresses); least(&contact.dates); least(&contact.fields); least(&contact.tags)
             contact.fields.removeAll { $0.text.isEmpty || $0.name.isEmpty }
-            if contact.display.isEmpty, contact.kind == .person {
-                if !company.isEmpty { (contact.kind, contact.name, company) = (.company, company, ""); (contact.title, contact.first, contact.last) = ("", "", ""); if !role.isEmpty { contact.fields.append(Field("Title", role)); role = "" } } else { contact.last = contact.emails.first?.text ?? contact.phones.first?.text ?? "" }
-            }
             if isCut { warnings.append("A text was too long and was shortened.") }
             if isMany { warnings.append("There were more than \(Limits.many) of something; the rest is left out.") }
         }
@@ -90,12 +105,12 @@ extension Editor {
             var companies: [String: [ID]] = [:]
             d.contacts.forEach { if $0.kind == .company { companies[Words.fold($0.name), default: []].append($0.id) } }
             // Companies of the file first, so that people find them wherever they stand
-            var ids: [ID] = []
+            var ids: [ID] = [], full = 0
             for x in all {
                 guard x.choice != .leave else { out.left += 1; ids.append(0); continue }
                 var c = x.draft.contact
                 c.picture = photos[x.draft.line] ?? c.picture
-                if !tag.isEmpty, !c.tags.contains(where: { Words.fold($0) == Words.fold(tag) }) { c.tags.append(tag) }
+                if !tag.isEmpty, !c.tags.contains(where: { Words.fold($0) == Words.fold(tag) }) { if c.tags.count < Limits.many { c.tags.append(tag) } else { full += 1 } }
                 if x.choice == .join, let id = x.into, let old = d.contacts[id: id] {
                     // Its own number and key end here: nobody ever saw them
                     var r: Contact
@@ -129,10 +144,11 @@ extension Editor {
                 } else if var y = d.contacts[id: id] {
                     unclear += 1
                     let f = Field("Company", [x.draft.company, x.draft.role].filter { !$0.isEmpty }.joined(separator: ", "))
-                    if !y.fields.contains(f) { y.fields.append(f) }
+                    if !y.fields.contains(f) { if y.fields.count < Limits.many { y.fields.append(f) } else { full += 1 } }
                     d.contacts.put(y)
                 }
             }
+            if full > 0 { out.notes.append("\(full) \(full == 1 ? "customer has" : "customers have") \(Limits.many) tags or fields already, so the tag for all, or the name of the company, was not added there.") }
             if unclear > 0 { out.notes.append("For \(unclear) \(unclear == 1 ? "person" : "people") there is more than one company with the name in the file. The name became a field; link them by hand.") }
         }
         return out
@@ -232,9 +248,9 @@ public struct Sheet: Sendable {
                 case .company: if d.company.isEmpty { d.company = d.line(raw) } else { d.contact.fields.append(Field("Company", d.line(raw))) }
                 case .role: d.role = d.line(add(d.role, raw, ", "))
                 case .name: name = add(name, d.line(raw), " ")
-                case .email: for x in raw.split(whereSeparator: { ";,\n".contains($0) }) { d.add(\.emails, label(i), String(x)) }
-                case .phone, .mobile, .fax: for x in raw.split(whereSeparator: { ";\n".contains($0) }) { d.add(\.phones, columns[i] == .mobile ? "Mobile" : columns[i] == .fax ? "Fax" : label(i), String(x)) }
-                case .web: for x in raw.split(whereSeparator: \.isWhitespace) { d.add(\.webs, "", String(x)) }
+                case .email: for x in d.parts(raw, { ";,\n".contains($0) }) { d.add(\.emails, label(i), String(x)) }
+                case .phone, .mobile, .fax: for x in d.parts(raw, { ";\n".contains($0) }) { d.add(\.phones, columns[i] == .mobile ? "Mobile" : columns[i] == .fax ? "Fax" : label(i), String(x)) }
+                case .web: for x in d.parts(raw, \.isWhitespace) { d.add(\.webs, "", String(x)) }
                 case .street: address.street = d.lines(add(address.street, raw, "\n"), 400)
                 case .postcode: address.postcode = d.line(raw)
                 case .city: address.city = d.line(raw)
@@ -243,7 +259,7 @@ public struct Sheet: Sendable {
                 case .birthday:
                     if let w = way, let x = DayText.read(raw, today: today)[w] { d.contact.dates.append(Yearly(Yearly.birthday, x)) } else if let x = CardFile.day(raw) { d.contact.dates.append(Yearly(Yearly.birthday, month: x.month, day: x.day, year: x.year)) } else { d.contact.fields.append(Field(Yearly.birthday, d.line(raw, 1_000))); d.warnings.append("“\(Words.short(raw, 40))” is not read as a day and became a field.") }
                 case .added: if let w = way, let x = DayText.read(raw, today: today)[w], x >= Limits.first { d.contact.since = x } else { d.contact.fields.append(Field("Added on", d.line(raw, 1_000))) }
-                case .tags: for x in raw.split(whereSeparator: { ",;|\n".contains($0) }) { let t = d.line(String(x)); if !t.isEmpty, !d.contact.tags.contains(where: { Words.fold($0) == Words.fold(t) }) { d.contact.tags.append(t) } }
+                case .tags: for x in d.parts(raw, { ",;|\n".contains($0) }) { d.tag(String(x)) }
                 case .note: d.contact.note = d.lines(add(d.contact.note, raw, "\n"))
                 case .source: d.contact.source = d.line(add(d.contact.source, raw, ", "))
                 case .kind: let f = Words.fold(raw); isCompany = ["COMPANY", "FIRMA", "ORGANIZATION", "ORGANISATION", "BUSINESS"].contains(f)

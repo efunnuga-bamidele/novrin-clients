@@ -2,11 +2,12 @@ import Foundation
 
 /// Why a file cannot be used, in words for the user.
 public enum Trouble: Error, Equatable, Sendable, LocalizedError {
-    case notClients, newer(Int), damaged(String)
+    case notClients, newer(Int), damaged(String), large
     public var text: String {
         switch self {
         case .notClients: "This is not a file of Novrin Clients."
         case .newer(let v): "It was made by a newer version of Novrin Clients (format \(v)). Update the app to open it."
+        case .large: "It is larger than \(Limits.file / 1_048_576) MB, more than the app reads."
         case .damaged(let why): "It is damaged: \(why)"
         }
     }
@@ -28,7 +29,7 @@ public enum FileFormat {
     /// The whole file or an error; never a part of it.
     public static func decode(_ data: Data) throws(Trouble) -> Document {
         if data.isEmpty { throw .damaged("the file is empty.") }
-        guard data.count <= Limits.file else { throw .damaged("it is too large.") }
+        guard data.count <= Limits.file else { throw .large }
         guard let head = try? JSONDecoder().decode(Head.self, from: data) else { throw .damaged("it is not complete, or something else was written into it.") }
         guard head.format == name else { throw .notClients }
         guard let v = head.version, v >= 1 else { throw .damaged("it does not say its version.") }

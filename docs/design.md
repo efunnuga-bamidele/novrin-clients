@@ -51,8 +51,8 @@ Doubles are only proposed, never merged by themselves. Two are proposed when the
 A merge shows beforehand what comes out, and is one step for undo. **Nothing is lost:**
 
 - Telephone numbers, e-mail, addresses, tags, days, own fields, files and links of both. Only what is the same is not kept twice: a number with the same digits, an e-mail with the same letters, each with the same label.
-- Another name goes into the field “Also called”, another source into “Also came by”. Missing parts of the name are filled only when the rest does not contradict.
-- Notes are put one below the other. A second picture goes to the files.
+- Another name goes into the field “Also called”, another source into “Also came by”. Missing parts of the name are filled only when the rest does not contradict and first or family name is the same; a shared title is no reason.
+- Notes are put one below the other; only a note that stands in the other as whole lines is not kept twice. A second picture goes to the files.
 - History, follow-ups and work of both.
 - Two different birthdays both stay, and the app points at them.
 - A person and a company cannot be merged; they are linked. When something would be beyond a limit, nothing is merged.
@@ -65,7 +65,8 @@ Nothing is added before it was seen. Everything that was added is one step for u
 
 **vCard** 2.1, 3.0 and 4.0, at most 100 MB: folded lines, quoted-printable, old letters, grouped labels as Apple writes them, days without a year. A picture is made smaller and written anew. A picture that is only an address is not fetched. What the app has no place for is counted and named.
 
-- Lines that are not read are shown with their number and the reason. A text that is too long is shortened, and the line is named.
+- Lines that are not read are shown with their number and the reason. A text that is too long is shortened, and the line is named. Of numbers, addresses and tags at most 100 are taken from one line, and reading ends there, so that one overfull cell costs no time. Reading can be stopped.
+- A customer who has 100 tags already does not get the tag for all; that is said and does not stop the others.
 - **Already there** is only somebody with the same kind, the same name *and* the same e-mail or number. The user chooses: add to them (as in merging, nothing is lost), leave out, or add as new. When two such customers are there, the line is added as new.
 - The company of a person is linked by its name when exactly one company has it. When there is none, it is added. When there are several, the name becomes a field, and the app says so.
 
@@ -81,16 +82,17 @@ Nothing is added before it was seen. Everything that was added is one step for u
 
 - **Remove** takes away a customer with history, follow-ups, work and links. It can be undone until the app is closed. Older copies still have the customer.
 - **Remove completely** is for good, and says so before. In this order: out of the data, the list for undo is emptied (all of it, because older steps hold the person too), the file is written without making an older copy of the state before, the files that no other customer has are deleted, and, unless switched off, the person is taken out of the older copies on this Mac.
-- Before that, the removal is written down in a small hidden file, `.erasing`, with hidden keys and checksums and no name. When the app is killed in between, it finishes at the next start and says so.
+- Before that, the removal is written down in a small hidden file, `.erasing`, with hidden keys and checksums and no name. When the app is killed in between, also before the file was saved, it finishes at the next start, because the user had confirmed it, and shows the same result. When somebody was out of the file already, the app has no name to look for any more, and says that. An older copy that could not be written is tried again at each start.
 - Customers have a hidden key that never changes and that a merge carries along. The older copies are searched by it, so that nobody else is taken out by mistake.
 - Afterwards the app says what it did, and **what it cannot do**: safe copies, exports and printed sheets that were saved elsewhere, backups such as Time Machine, and files it could not read. Older copies where another card or a text still has the name, e-mail or number are counted, because the app does not change those; all older copies can be deleted in Settings. The names and days of the last safe copies are listed. To clean a safe copy: bring it back, remove the person, save a new one.
-- Texts about *others* may still name the person. The app lists the places and changes nothing there.
+- Texts about *others* may still name the person. The app looks for the full name as whole words, the e-mail addresses, and the numbers however they are written; it says that this is all it looks for, lists the places and changes nothing there.
+- Open windows with files of the person are closed.
 - Files that nothing uses any more, not even an older copy, are deleted when the app starts.
 - Deleted files are not overwritten on the disk. FileVault protects against somebody reading them there.
 
 ## Files with a customer
 
-Copied into the folder of the app under their checksum, so that the same file is kept once and a change is noticed. At most 200 MB each. PDF, pictures and plain text open in the app; the rest in its own program, as a copy marked as coming from elsewhere, so that macOS looks at it first. Programs and scripts are not opened, only saved. These copies are deleted when the app closes and when it starts.
+Copied into the folder of the app under their checksum, so that the same file is kept once and a change is noticed. At most 200 MB each. PDF, pictures and plain text open in the app; the rest in its own program, as a copy marked as coming from elsewhere, so that macOS looks at it first. A long name is shortened in front of its ending, and the shortened name is the one that is judged. Programs and scripts are not opened, only saved. These copies are deleted when the app closes and when it starts.
 
 ## Telephone, e-mail and web
 
@@ -112,6 +114,7 @@ Only text until clicked. Then the user's own program opens, with the number or a
 - A file is taken as a whole or not at all, and checked when read and before every saving.
 - Saved half a second after a change, at the latest every three seconds, on a thread of its own. Written beside the file, brought to the disk, then renamed.
 - **Damaged:** it stays; only when the user goes on with an older copy or empty is it renamed, never deleted. **Newer:** it stays and nothing is changed. **Gone:** the app says so. **Changed by another program:** that version is kept beside it.
+- **Too large:** what would be larger than 600 MB is not written, because it could not be opened again; from 540 MB the app says so.
 - Older copies: before the first change of a run, then at most one an hour. The newest 6 stay, and the last of each of the latest 8 days.
 - Undo for every change until the app is closed, 200 steps. One running app for each folder.
 
@@ -122,12 +125,12 @@ Limits, so that a file from a stranger cannot stop the app: 100,000 customers, 1
 Pages: Today, Customers, Work, In Touch, Import and Doubles, Settings.
 
 - **Today**: late, today, the next 14 days, yearly days, and work whose day has passed.
-- **Customers**: the list with search; beside it the chosen one with one history. Search looks at everything, also the history, with each key; every word must fit; a telephone number is found however it is written.
+- **Customers**: the list with search; beside it the chosen one with one history. Search looks at everything, also the history, with each key; every word must fit; a telephone number is found however it is written, also with and without the code of the country.
 - **Quick entry** (⌘E): who, what, and if wanted what was agreed and when to follow up (`3d`, `2w`, `fri`, `12 Jan`). By keyboard alone; Return saves.
 - When a customer is asked for, whoever has the typed name comes before a company that only has such a person, and Return takes the first. Two of the same name are shown with their e-mail or number.
 - A form has one button; pressed, it is one step for undo. What cannot be read is marked, and never counts as an older value.
 - The example is an invented business, offered only while there is nothing of one's own.
-- Quitting saves first. When that fails, the app asks. A form with something typed asks too.
+- Quitting saves first. When that fails, the app asks. A form with something typed or chosen asks too, and so does work under way, such as a safe copy; half a copy does not stay behind.
 
 ## Later
 

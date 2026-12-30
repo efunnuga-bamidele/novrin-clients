@@ -143,7 +143,7 @@ public struct Book: Sendable {
                 guard let c = document.contacts[id: id], kind == nil || c.kind == kind, t.isEmpty || c.tags.contains(where: { Words.fold($0) == t }) else { continue }
             }
             if words.isEmpty { some.append(Hit(id: id, inHistory: false)); continue }
-            if let n = digits, let has = numbers[id], Self.holds(has, n) { some.append(Hit(id: id, inHistory: false)); continue }
+            if let n = digits, let has = numbers[id], Self.holds(has, n) || n.count >= 7 && has.split(separator: 32).contains(where: { Self.ends($0, n) }) { some.append(Hit(id: id, inHistory: false)); continue }
             let card = cards[id] ?? [], left = words.filter { !Self.holds(card, $0) }
             if left.isEmpty { some.append(Hit(id: id, inHistory: false)) } else if let l = logs[id], left.allSatisfy({ Self.holds(l, $0) }) { more.append(Hit(id: id, inHistory: true)) }
         }
@@ -170,6 +170,8 @@ public struct Book: Sendable {
         while d.first == "0" { d.removeFirst() }
         return d.count >= 3 ? Array(d.utf8) : nil
     }
+    /// `+49 30 5550101` finds `030 5550101`.
+    private static func ends(_ has: ArraySlice<UInt8>, _ n: [UInt8]) -> Bool { let h = has.drop { $0 == 48 }; return h.count >= 7 && n.count > h.count && n.count - h.count <= 4 && n.suffix(h.count) == h }
     private static func holds(_ text: [UInt8], _ w: [UInt8]) -> Bool {
         guard text.count >= w.count else { return false }
         return text.withUnsafeBytes { t in w.withUnsafeBytes { memmem(t.baseAddress!, t.count, $0.baseAddress!, $0.count) != nil } }

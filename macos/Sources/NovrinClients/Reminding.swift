@@ -64,7 +64,7 @@ import UserNotifications
             try? await center.add(UNNotificationRequest(identifier: n.id, content: c, trigger: UNCalendarNotificationTrigger(dateMatching: Self.moment(n), repeats: false)))
         }
     }
-    /// 9 in the morning by the clock on the wall, wherever the Mac is.
-    nonisolated static func moment(_ n: Notice) -> DateComponents { DateComponents(calendar: Calendar(identifier: .gregorian), year: n.day.year, month: n.day.month, day: n.day.day, hour: 9, minute: 0) }
+    /// 9 in the morning by the clock on the wall, wherever the Mac is: no calendar in it, because that would bring the zone of today.
+    nonisolated static func moment(_ n: Notice) -> DateComponents { DateComponents(year: n.day.year, month: n.day.month, day: n.day.day, hour: 9, minute: 0) }
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent n: UNNotification, withCompletionHandler done: @escaping (UNNotificationPresentationOptions) -> Void) { done([.banner, .list, .sound]) }
 }

@@ -26,7 +26,7 @@ public final class Keeper: @unchecked Sendable {
     public var file: URL { folder.appendingPathComponent("clients.json") }
     public var earlier: URL { folder.appendingPathComponent("Earlier versions", isDirectory: true) }
     private let now: @Sendable () -> Date, zone: @Sendable () -> TimeZone
-    private let turn = NSRecursiveLock()
+    private let turn = NSRecursiveLock(), most: Int
     /// What the file held when this app last read or wrote it.
     private var known: SHA256Digest?
     /// Says that customers were saved here once, also when their file is gone before the first earlier version.
@@ -35,8 +35,8 @@ public final class Keeper: @unchecked Sendable {
     /// The last version of another program that was kept, so that it is not kept again with every try.
     private var foreign: (digest: SHA256Digest, url: URL)?
 
-    public init(folder: URL, now: @escaping @Sendable () -> Date = { Date() }, zone: @escaping @Sendable () -> TimeZone = { .current }) {
-        (self.folder, self.now, self.zone) = (folder, now, zone)
+    public init(folder: URL, now: @escaping @Sendable () -> Date = { Date() }, zone: @escaping @Sendable () -> TimeZone = { .current }, most: Int = Limits.file) {
+        (self.folder, self.now, self.zone, self.most) = (folder, now, zone, most)
     }
     deinit { if lock >= 0 { close(lock) } }
 
@@ -86,7 +86,10 @@ public final class Keeper: @unchecked Sendable {
             if let last = lastRevision, revision < last { return Saved() }
             do throws(Refusal) { try Check.document(d) } catch { throw Refusal("The data has a mistake and is not written: \(error.text)") }
             let data = try FileFormat.encode(d)
+            // What is written can be opened again
+            guard data.count <= most else { throw Refusal("Your data would be larger than \(most / 1_048_576) MB, and the app could not open it again. Take back the last step, or remove long texts.") }
             var result = Saved()
+            if data.count > most / 10 * 9 { result.warning = "Your data is almost as large as it can be: \(data.count / 1_048_576) of \(most / 1_048_576) MB. Beyond that nothing more can be saved." }
             let there = try read(file)
             if let there, SHA256.hash(data: there) != known {
                 let digest = SHA256.hash(data: there)

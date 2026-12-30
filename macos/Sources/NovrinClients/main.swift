@@ -86,6 +86,12 @@ import SwiftUI
             for t in ["Do Not Quit", "Quit Without Them"] { a.addButton(withTitle: t) }
             if a.runModal() == .alertFirstButtonReturn { window.makeKeyAndOrderFront(nil); return .terminateCancel }
         }
+        if model.isAtWork {
+            let a = NSAlert()
+            (a.messageText, a.informativeText) = ("Something is still being read or written", "If you quit now, it is not finished: a file is not added, or a copy is not made. Your customers are safe.")
+            for t in ["Do Not Quit", "Quit Anyway"] { a.addButton(withTitle: t) }
+            if a.runModal() == .alertFirstButtonReturn { window.makeKeyAndOrderFront(nil); return .terminateCancel }
+        }
         while !model.saveNow() {
             let a = NSAlert()
             (a.messageText, a.informativeText) = ("Your last changes are not saved", (model.saveProblem ?? "") + " If you quit now, they are lost.")
@@ -101,6 +107,7 @@ import SwiftUI
     func applicationWillTerminate(_ notification: Notification) {
         // The copies that were lent to other programs
         model.keeper.closeOpened()
+        Archive.giveUp()
         #if DEBUG
         Demo.cleanUp()
         #endif

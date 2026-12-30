@@ -59,20 +59,23 @@ public enum Attachments {
     public enum Way: Equatable, Sendable { case pdf, picture, text, elsewhere, onlySave }
     /// How a file is opened. Nothing that runs is opened.
     public static func way(_ a: Attachment) -> Way {
-        let e = (a.name as NSString).pathExtension.lowercased()
+        let e = (fileName(a.name, 150) as NSString).pathExtension.lowercased()
         guard !e.isEmpty, let t = UTType(filenameExtension: e) else { return .onlySave }
         let runs: [UTType] = [.executable, .script, .application, .applicationBundle, .bundle, .framework, .diskImage, .systemPreferencesPane, .internetLocation, .urlBookmarkData, .aliasFile, .symbolicLink, .archive]
-        if runs.contains(where: { t.conforms(to: $0) }) || ["command", "tool", "terminal", "workflow", "action", "pkg", "mpkg", "mobileconfig", "webloc", "inetloc", "fileloc", "ftploc", "scpt", "scptd", "applescript", "jar", "exe", "msi", "bat", "cmd", "js", "html", "htm", "xhtml", "svg", "shtml", "webarchive", "dylib", "kext", "plugin", "prefpane", "saver", "qlgenerator", "service", "shortcut", "itermcommand", "savedsearch"].contains(e) { return .onlySave }
+        if runs.contains(where: { t.conforms(to: $0) }) || ["command", "tool", "terminal", "workflow", "action", "pkg", "mpkg", "mobileconfig", "webloc", "inetloc", "fileloc", "ftploc", "scpt", "scptd", "applescript", "jar", "exe", "msi", "bat", "cmd", "js", "html", "htm", "xhtml", "svg", "shtml", "webarchive", "dylib", "kext", "plugin", "prefpane", "saver", "qlgenerator", "service", "shortcut", "itermcommand", "savedsearch", "url", "desktop", "vncloc", "afploc", "provisionprofile", "mobileprovision", "sketchplugin", "xcodeproj", "xcworkspace", "playground", "class", "py", "pyw", "rb", "pl", "php", "ps1", "vbs", "wsf", "lnk", "reg", "crx", "safariextz"].contains(e) { return .onlySave }
         if t.conforms(to: .pdf) { return .pdf }
         if t.conforms(to: .image) { return .picture }
         if t.conforms(to: .plainText) { return .text }
         return t.isDynamic ? .onlySave : .elsewhere
     }
-    /// A name that is safe as the name of a file.
+    /// A name that is safe as the name of a file. A long one is shortened in front of its ending: the ending says what it is.
     public static func fileName(_ s: String, _ most: Int = 80) -> String {
-        var t = Words.clean(s, most: most).map { "/:\\".contains($0) ? "-" : String($0) }.joined()
+        func safe(_ x: String) -> String { x.map { "/:\\".contains($0) ? "-" : String($0) }.joined() }
+        let whole = Words.clean(s, most: 1_000), e = (whole as NSString).pathExtension, isEnding = !e.isEmpty && e.count <= 20 && !e.contains(" ")
+        let ending = isEnding ? "." + safe(e) : ""
+        var t = safe(Words.clean(isEnding ? String(whole.dropLast(e.count + 1)) : whole, most: max(1, most - ending.count)))
         while t.first == "." { t.removeFirst() }
-        while t.utf8.count > 200 { t.removeLast() }
-        return t.isEmpty ? "Unnamed" : t
+        while t.utf8.count + ending.utf8.count > 200, !t.isEmpty { t.removeLast() }
+        return (t.isEmpty ? "Unnamed" : t) + ending
     }
 }

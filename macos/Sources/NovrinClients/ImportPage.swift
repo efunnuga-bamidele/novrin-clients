@@ -8,7 +8,9 @@ struct ImportPage: View {
         Scroll(title: "Import and Doubles") {
             Pane(title: "Read customers from a file") {
                 Note("A table (CSV) from a spreadsheet or another program, or cards (vCard) as address books write them. You choose what each column is and see every customer before anything is added. The address book of macOS is not read.")
-                HStack { Button("Read a File…") { files.pickImport() }.buttonStyle(MainButton()).disabled(model.isBusy); Note("Or drop it here.") }
+                if let h = model.reading { HStack { ProgressView().controlSize(.small); Note(h.isStopped ? "Stopping…" : "Reading…"); Button("Stop") { h.stop() }.modifier(PaneButton()) } } else {
+                    HStack { Button("Read a File…") { files.pickImport() }.buttonStyle(MainButton()).disabled(model.isBusy); Note("Or drop it here.") }
+                }
             }
             Pane(title: "Doubles") {
                 if model.doubles == nil { Note("Looks for customers with the same name, e-mail or telephone number. Nothing is merged by itself.") }

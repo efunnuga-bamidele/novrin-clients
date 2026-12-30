@@ -50,7 +50,7 @@ public struct Merge: Sendable {
         if births.count > 1 { warnings.append("They have different birthdays. Both stay. Perhaps they are not the same person?") }
         for x in b.fields where !r.fields.contains(x) { r.fields.append(x) }
         for x in b.tags where !r.tags.contains(where: { Words.fold($0) == Words.fold(x) }) { r.tags.append(x) }
-        if a.note.isEmpty { r.note = b.note } else if !b.note.isEmpty, !a.note.contains(b.note) { r.note = b.note.contains(a.note) ? b.note : a.note + "\n\n" + b.note; notes.append("Both notes stay, one below the other.") }
+        if a.note.isEmpty { r.note = b.note } else if !b.note.isEmpty, !Self.holds(a.note, b.note) { r.note = Self.holds(b.note, a.note) ? b.note : a.note + "\n\n" + b.note; if r.note != b.note { notes.append("Both notes stay, one below the other.") } }
         if a.source.isEmpty { r.source = b.source } else if !b.source.isEmpty, a.source != b.source { r.fields.append(Field("Also came by", b.source)); notes.append("“\(b.source)” goes into the field “Also came by”.") }
         if a.picture == nil { r.picture = b.picture } else if let p = b.picture, p.file != a.picture?.file {
             r.files.append(Attachment(name: "Picture of \(Words.clean(b.display, most: 150)).jpg", file: p.file, bytes: p.bytes))
@@ -66,8 +66,8 @@ public struct Merge: Sendable {
     private mutating func name(_ r: inout Contact) {
         guard keep.display != other.display else { return }
         let a = [keep.title, keep.first, keep.last, keep.name], b = [other.title, other.first, other.last, other.name]
-        // Filled up only when nothing contradicts: Anna and Anna Berg, but not Anna and Bob Berg
-        if zip(a, b).allSatisfy({ $0 == $1 || $0.isEmpty || $1.isEmpty }), zip(a, b).contains(where: { $0 == $1 && !$0.isEmpty }) {
+        // A title alone says nothing. Filled up only when nothing contradicts: Anna and Anna Berg, but not Anna and Bob Berg
+        if zip(a, b).allSatisfy({ $0 == $1 || $0.isEmpty || $1.isEmpty }), zip(a, b).dropFirst().contains(where: { $0 == $1 && !$0.isEmpty }) {
             func full(_ n: Int) -> String { a[n].isEmpty ? b[n] : a[n] }
             (r.title, r.first, r.last, r.name) = (full(0), full(1), full(2), full(3))
             return
@@ -76,6 +76,8 @@ public struct Merge: Sendable {
         notes.append("“\(other.display)” goes into the field “Also called”.")
         if Words.fold(keep.display) != Words.fold(other.display) { warnings.append("Their names are different. Are you sure that they are the same?") }
     }
+    /// As whole lines. “Call before 9” is not in “Do not call before 9”.
+    static func holds(_ a: String, _ b: String) -> Bool { ("\n" + a + "\n").contains("\n" + b + "\n") }
     /// Same digits, same letters behind them.
     static func number(_ s: String) -> String {
         let k = String(String.UnicodeScalarView(s.unicodeScalars.filter { $0 == "+" || $0.properties.isAlphabetic || $0.properties.numericType != nil })).lowercased()

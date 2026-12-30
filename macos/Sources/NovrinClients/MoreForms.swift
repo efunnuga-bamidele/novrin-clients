@@ -38,6 +38,8 @@ struct EraseForm: View {
                         if m.count > m.some.count { Note("and \(m.count - m.some.count) more") }
                         Note("The app does not change these. You can go through them before or after.")
                     }
+                    if found?.count == 0 { Note("No text about others seems to name them.") }
+                    if found != nil { Note(ErasedForm.how) }
                     Remains(model: model)
                     Note("You may have to keep some papers by law, for example for taxes. If you want to hand over everything first, use Pass On or Print.")
                 }
@@ -70,13 +72,15 @@ private struct Remains: View {
     }
 }
 struct ErasedForm: View {
+    static let how = "Looked for: the full name, e-mail addresses and telephone numbers. A text that calls them otherwise is not found."
     let model: ClientsModel, e: ClientsModel.Erased
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            FormHead(e.done == nil ? "Removing \(e.name)…" : "\(e.name) is removed")
+            FormHead(e.done == nil ? "Removing \(e.name)…" : "\(e.name) \(e.name.contains(", ") ? "are" : "is") removed")
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
                     if let p = e.problem { Hint(text: p); Note("The customer is gone from the window, but still in the file on the disk. The app goes on trying. Please leave it open.") } else if e.done == nil { ProgressView().controlSize(.small) }
+                    if e.resumed != .no { Note("You had confirmed this complete removal, but it was not finished the last time." + (e.done.map { $0.isOwed ? "" : " It is finished now." } ?? "")) }
                     if let d = e.done {
                         Note("Gone from your data, from the list for undo and from the file on the disk.")
                         if d.deleted + d.kept > 0 { Note("\(d.deleted) \(d.deleted == 1 ? "file was" : "files were") deleted." + (d.kept > 0 ? " \(d.kept) \(d.kept == 1 ? "stays, because another customer or an earlier version has it" : "stay, because another customer or an earlier version has them")." : "")) }
@@ -85,6 +89,8 @@ struct ErasedForm: View {
                         if !d.named.isEmpty { Hint(text: "\(some(d.named.count, "earlier version")) still \(d.named.count == 1 ? "has" : "have") the name, e-mail or number, in a text or on another card. In Settings you can delete all earlier versions.") }
                         if !d.unread.isEmpty { Hint(text: "The app could not look into these, so the customer may be in them: \(d.unread.joined(separator: ", ")). In Settings you can delete all earlier versions.") }
                         ForEach(d.problems, id: \.self) { Hint(text: $0) }
+                        if d.isOwed { Note("The app tries this again when it starts the next time.") }
+                        if e.resumed == .nameless { Hint(text: "Whether texts about others or earlier versions still name them could not be looked up: the app keeps no name of somebody who is removed. Search for the name yourself.") } else { Note(Self.how) }
                         if let n = e.mentions, n > 0 { Hint(text: "\(n) \(n == 1 ? "text about another customer still seems" : "texts about other customers still seem") to name them. Search for the name to find them.") }
                         Remains(model: model)
                     }
@@ -182,6 +188,7 @@ struct BringForm: View {
             }
         }
         .frame(width: 760).interactiveDismissDisabled()
+        .onAppear { model.loss = "The customers from the file are not added yet" }
     }
     /// The app cannot tell how the days are meant.
     private var isOpen: Bool { if case .table(let s) = j.source { s.needsOrder && s.used == nil } else { false } }

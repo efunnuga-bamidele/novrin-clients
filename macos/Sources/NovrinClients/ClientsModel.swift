@@ -36,7 +36,8 @@ struct World {
     /// A copy that waits for a yes, with its files.
     struct Restore: Identifiable { let id = UUID(); var name: String, document: Document; var archive: Archive.Opened? }
     /// What was done when somebody was removed for good.
-    struct Erased: Identifiable { let id = UUID(); var name: String; var done: Keeper.Cleaned? = nil; var problem: String? = nil; var isAlso: Bool; /// Nil while it is looked for.
+    struct Erased: Identifiable { let id = UUID(); var name: String; var done: Keeper.Cleaned? = nil; var problem: String? = nil; var isAlso: Bool; enum Resumed { case no, named, nameless }; /// It had been interrupted. Of somebody who is out of the file already the app knows no name.
+        var resumed = Resumed.no; /// Nil while it is looked for.
         var mentions: Int? = nil }
 
     let keeper: Keeper
@@ -87,6 +88,15 @@ struct World {
     @ObservationIgnored private var savedRevision = 0
     /// Removals that are not finished: they wait until the file is saved without the person.
     @ObservationIgnored private var erasures: [Erasure] = []
+    /// Those of which something is still on the disk, because it could not be written.
+    @ObservationIgnored private var owed: [Erasure] = []
+    /// Windows with these files are closed.
+    @ObservationIgnored var closing: ([String]) -> Void = { _ in }
+    @ObservationIgnored private var isTidying = false
+    /// The user began something that quitting would end in the middle.
+    var isAtWork: Bool { isBusy && !isTidying && !isErasing }
+    /// A file is being read; for the button that stops it.
+    private(set) var reading: Halt?
     @ObservationIgnored private var saving: Task<Void, Never>?
     @ObservationIgnored private var waiting: Task<Void, Never>?
     @ObservationIgnored private var fading: Task<Void, Never>?
@@ -150,19 +160,42 @@ struct World {
     }
     /// What an interrupted removal left, and files that nothing uses any more.
     private func tidyUp() {
-        let k = keeper, d = document
+        let k = keeper, noted = k.unfinished()
+        if !noted.isEmpty { resume(noted); return }
+        let d = document
         // Nothing is added meanwhile: a new file is on the disk before the document speaks of it
-        isBusy = true
+        (isBusy, isTidying) = (true, true)
         Task {
-            let n = try? await apart { () -> Int in
-                let all = k.unfinished(d)
-                for e in all { _ = k.clean(e, present: d) }
-                if !all.isEmpty { try k.remember([]) }
-                k.sweep(present: d)
-                return all.count
+            _ = try? await apart { k.sweep(present: d) }
+            (isBusy, isTidying) = (false, false)
+        }
+    }
+    /// The user had confirmed it, so it is finished, also when it had not even been saved. What was done is said as always.
+    private func resume(_ noted: [Erasure]) {
+        var names: [String] = [], all: [Erasure] = []
+        for e in noted {
+            let some = document.contacts.filter(e.isAbout)
+            if some.isEmpty { all.append(e) }
+            for c in some {
+                do { try edit { try $0.erase(contact: c.id) }; names.append(c.display); all.append(Erasure(c, isAlso: e.isAlso)) } catch { messages.append("\(c.display) could not be removed completely: \(error.localizedDescription)") }
             }
-            isBusy = false
-            if let n, n > 0 { messages.append("The complete removal of a customer had been interrupted. It is finished now."); copies = keeper.copies() }
+        }
+        guard !all.isEmpty else { return }
+        erasures = all
+        let gone = all.compactMap(\.who)
+        said(Erased(name: names.isEmpty ? "The customer" : names.joined(separator: ", "), isAlso: all.contains(where: \.isAlso), resumed: names.isEmpty ? .nameless : .named), gone)
+        (isBusy, isErasing) = (true, true)
+        // Also when nothing is to be saved: the cleaning goes with the saving
+        savedRevision = -1
+        save()
+    }
+    private func said(_ e: Erased, _ gone: [Contact]) {
+        sheet = .erased(e)
+        guard !gone.isEmpty else { return }
+        Task {
+            var n = 0
+            for c in gone { n += await mentions(of: c).count }
+            if case .erased(var x) = sheet, x.id == e.id { x.mentions = n; sheet = .erased(x) }
         }
     }
     /// After a damaged file: with an older copy, or with nothing.
@@ -176,6 +209,7 @@ struct World {
             if let kept { messages.append("The damaged file is kept as “\(kept.lastPathComponent)”.") }
             refresh()
             saveNow()
+            tidyUp()
         } catch { messages.append("That did not work: \(error.localizedDescription)") }
     }
     /// Everything is replaced. What is here now stays as an older copy, and the step can be undone.
@@ -192,6 +226,10 @@ struct World {
         }, failed: "Nothing was brought back") { [self] in
             saveNow()
             copies = keeper.copies()
+            // Whoever the user brought back on purpose is not removed again at the next start
+            let there = document.contacts
+            owed.removeAll { e in there.contains(where: e.isAbout) }
+            do { try keeper.remember(owed) } catch { messages.append("A small file beside the data could not be written: \(error.localizedDescription)") }
             if let n = r.archive?.missing, n > 0 { messages.append("\(n) \(n == 1 ? "file was" : "files were") missing in the copy already.") }
         }
     }
@@ -264,10 +302,12 @@ struct World {
         guard !all.isEmpty else { return }
         endErasing()
         erasures.removeAll(where: all.contains)
-        do { try keeper.remember(erasures) } catch { messages.append("A small file beside the data could not be written: \(error.localizedDescription)") }
+        // What could not be written or deleted is tried again at the next start
+        owed = owed.filter { o in !all.contains { $0.keys == o.keys } } + zip(all, c).filter { $1.isOwed }.map(\.0)
+        do { try keeper.remember(owed + erasures) } catch { messages.append("A small file beside the data could not be written: \(error.localizedDescription)") }
         copies = keeper.copies()
         // The answer to the user, wherever the saving was done
-        if case .erased(var e) = sheet, e.done == nil, let last = c.last { (e.done, e.problem) = (last, nil); sheet = .erased(e) } else { for x in c where !x.problems.isEmpty { messages += x.problems } }
+        if case .erased(var e) = sheet, e.done == nil, var last = c.last { if e.resumed != .no { last = c.reduce(into: Keeper.Cleaned()) { $0.add($1) } }; (e.done, e.problem) = (last, nil); sheet = .erased(e) } else { for x in c where !x.problems.isEmpty { messages += x.problems } }
     }
 
     // MARK: Changes
@@ -410,15 +450,14 @@ struct World {
         let e = Erasure(c, isAlso: isAlso)
         do {
             // Written down first, so that a crash cannot leave half of it undone
-            try keeper.remember(erasures + [e])
+            try keeper.remember(owed + erasures + [e])
             try edit { try $0.erase(contact: id) }
-        } catch { try? keeper.remember(erasures); sheet = nil; messages.append("Nothing was removed: \(error.localizedDescription)"); return }
+        } catch { try? keeper.remember(owed + erasures); sheet = nil; messages.append("Nothing was removed: \(error.localizedDescription)"); return }
         erasures.append(e)
         hideToast()
         query = ""
-        let said = Erased(name: c.display, isAlso: isAlso)
-        sheet = .erased(said)
-        Task { let n = await mentions(of: c).count; if case .erased(var x) = sheet, x.id == said.id { x.mentions = n; sheet = .erased(x) } }
+        closing(c.stored)
+        said(Erased(name: c.display, isAlso: isAlso), [c])
         // Older copies can be large. Nothing else happens to the files meanwhile. A saving that is under way still has the person; this one comes after it
         (isBusy, isErasing) = (true, true)
         save()
@@ -467,23 +506,24 @@ struct World {
     /// Nothing is added before the user has seen it.
     func bring(_ u: URL) {
         guard isFree else { return }
-        isBusy = true
-        let day = today
+        let day = today, h = Halt()
+        (isBusy, reading, section) = (true, h, .files)
         Task {
-            defer { isBusy = false }
+            defer { (isBusy, reading) = (false, nil) }
             do {
                 let (source, data) = try await apart { () -> (ImportJob.Source, Data) in
                     let isOpen = u.startAccessingSecurityScopedResource()
                     defer { if isOpen { u.stopAccessingSecurityScopedResource() } }
                     let data = try Attachments.read(u, most: Limits.cards)
                     let isCard = ["vcf", "vcard"].contains(u.pathExtension.lowercased()) || (try? Attachments.text(Data(data.prefix(400))))?.uppercased().contains("BEGIN:VCARD") == true
-                    return (isCard ? .cards(try CardFile(data, today: day)) : .table(try ClientsCore.Sheet(data, today: day)), data)
+                    return (isCard ? .cards(try CardFile(data, today: day, halt: h)) : .table(try ClientsCore.Sheet(data, today: day)), data)
                 }
+                try h.check()
                 guard isReady, sheet == nil else { return }
                 let j = ImportJob(u.lastPathComponent, data, source)
                 j.work(self)
                 sheet = .bring(j)
-            } catch { messages.append("“\(u.lastPathComponent)” was not read. \(error.localizedDescription)") }
+            } catch { if h.isStopped { say("Stopped. Nothing was added.") } else { messages.append("“\(u.lastPathComponent)” was not read. \(error.localizedDescription)") } }
         }
     }
     func take(_ j: ImportJob) async {
@@ -566,36 +606,34 @@ struct World {
     init(_ name: String, _ data: Data, _ s: Source) { (self.name, self.data, source) = (name, data, s) }
     /// Taken apart in another way than the app guessed.
     func read(_ m: ClientsModel, letters: Letters, separator: String) {
-        do {
-            switch source {
-            case .table: source = .table(try ClientsCore.Sheet(data, letters: letters, separator: separator, today: m.today))
-            case .cards: source = .cards(try CardFile(data, letters: letters, today: m.today))
-            }
-            work(m)
-        } catch { m.say(error.localizedDescription) }
+        let data = data, day = m.today, isTable = if case .table = source { true } else { false }
+        work(m) { h in isTable ? .table(try ClientsCore.Sheet(data, letters: letters, separator: separator, today: day)) : .cards(try CardFile(data, letters: letters, today: day, halt: h)) }
     }
     func change(_ m: ClientsModel, _ body: (inout ClientsCore.Sheet) -> Void) {
         guard case .table(var s) = source else { return }
-        body(&s); s.look()
+        body(&s)
         source = .table(s)
-        work(m)
+        let now = s
+        work(m) { _ in var s = now; s.look(); return .table(s) }
     }
-    func work(_ m: ClientsModel) {
+    /// All of it on a thread: a file can be large.
+    func work(_ m: ClientsModel, _ make: (@Sendable (Halt) throws -> Source)? = nil) {
         turn += 1
         halt.stop()
         let h = Halt()
         halt = h
-        let mine = turn, s = source, d = m.document
+        let mine = turn, old = source, d = m.document
         (isWorking, chosen, problem) = (true, [:], nil)
         Task { [weak self] in
             do {
-                let (r, x) = try await apart { () -> (ClientsCore.Sheet.Reading, [Incoming.Match]) in
+                let (s, r, x) = try await apart { () -> (Source, ClientsCore.Sheet.Reading, [Incoming.Match]) in
+                    let s = try make?(h) ?? old
                     var r = ClientsCore.Sheet.Reading()
                     switch s { case .table(let t): r = try t.read(halt: h); case .cards(let c): (r.drafts, r.unread) = (c.cards, c.unread) }
-                    return (r, try Incoming.match(r.drafts, d, halt: h))
+                    return (s, r, try Incoming.match(r.drafts, d, halt: h))
                 }
                 guard let self, mine == turn else { return }
-                (drafts, unread, matches, isWorking) = (r.drafts, r.unread, x, false)
+                (source, drafts, unread, matches, isWorking) = (s, r.drafts, r.unread, x, false)
             } catch { if let self, mine == turn { (problem, isWorking, drafts, matches) = (error.localizedDescription, false, [], []) } }
         }
     }

@@ -75,6 +75,13 @@ struct ContactTable: NSViewRepresentable {
         private var wide: CGFloat = 0
         override func tile() {
             super.tile()
+            // The header has no ground of its own, so the rows end below it instead of passing behind it
+            if let head = (documentView as? NSTableView)?.headerView?.superview {
+                contentView.automaticallyAdjustsContentInsets = false
+                contentView.contentInsets = NSEdgeInsets()
+                let f = NSRect(x: contentView.frame.minX, y: head.frame.maxY, width: contentView.frame.width, height: max(0, bounds.height - head.frame.maxY))
+                if contentView.frame != f { contentView.frame = f }
+            }
             guard contentSize.width != wide else { return }
             wide = contentSize.width
             (documentView as? NSTableView)?.sizeToFit()

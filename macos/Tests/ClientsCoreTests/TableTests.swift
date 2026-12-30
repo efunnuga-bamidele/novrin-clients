@@ -52,6 +52,25 @@ import Testing
         m = try Incoming.match(s.drafts, e.document)
         #expect(m[0].same == nil && m[0].why.contains("2 with"))
     }
+    /// One cell can hold very many. The work ends with the limit, not only the list.
+    @Test func manyInOneCellEnd() throws {
+        let many = (0..<200_000).map { "x\($0)" }.joined(separator: ";"), clock = ContinuousClock(), start = clock.now
+        let r = try Sheet(Data("Name,Phone,E-mail,Tags,Web\nAnna Berg,\"\(many)\",\"\(many)\",\"\(many)\",\"\(many.replacingOccurrences(of: ";", with: " "))\"\n".utf8), separator: ",", today: today).read()
+        let c = try #require(r.drafts.first).contact
+        #expect(c.phones.count == 100 && c.emails.count == 100 && c.tags.count == 100 && r.drafts[0].warnings.contains { $0.contains("more than 100") })
+        // It was a minute for a tenth of it
+        #expect(clock.now - start < .seconds(20))
+    }
+    /// One full customer does not stop the others.
+    @Test func aFullCustomerDoesNotStopTheRest() throws {
+        var e = editor()
+        try e.put(firm("Twice")); try e.put(firm("TWICE"))
+        var a = Incoming.Draft(person("Anna"), line: 2), b = Incoming.Draft(person("Ben"), line: 3)
+        a.contact.tags = (0..<100).map { "t\($0)" }; a.contact.fields = (0..<100).map { Field("f\($0)", "x") }; (a.company, b.company) = ("Twice", "Twice")
+        let r = try e.take([(a, .add, nil), (b, .add, nil)], tag: "new")
+        #expect(r.added == 2 && r.notes.contains { $0.contains("100 tags or fields") })
+        #expect(e.document.contacts.first { $0.first == "Ben" }?.tags == ["new"] && e.document.contacts.first { $0.first == "Anna" }?.tags.count == 100)
+    }
     @Test func takenInOneStep() throws {
         var e = editor()
         var x = person("Anna", "Berg", mail: "a@x.example"); x.note = "Old"
